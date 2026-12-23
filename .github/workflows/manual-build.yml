@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build:
-    uses: Keshab1997/flutter-builder/.github/workflows/flutter-build.yml@v1.19.2
+    uses: Keshab1997/flutter-builder/.github/workflows/flutter-build.yml@v1.19.3
     with:
       flutter-channel: stable
       build-apk: ${{ inputs.format == 'apk' }}
@@ -32,3 +32,5 @@ jobs:
       IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
       # Optional read-only access for private Git-based Dart dependencies.
       AI_HUB_GIT_READ_TOKEN: ${{ secrets.AI_HUB_GIT_READ_TOKEN }}
+      # AI Key Hub Connected App token (injected via --dart-define).
+      AI_HUB_APP_TOKEN: ${{ secrets.AI_HUB_APP_TOKEN }}

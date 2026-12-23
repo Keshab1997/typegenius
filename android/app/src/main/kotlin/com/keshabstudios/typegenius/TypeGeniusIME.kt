@@ -56,6 +56,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         SMILEYS("Faces"),
         HANDS("Hands"),
         HEARTS("Hearts"),
+        FOOD("Food"),
         OBJECTS("More"),
     }
 
@@ -64,6 +65,15 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     private var cfg: ImeSettings = ImeSettings()
     private var languageCode: String = "en"
     private var bnInputMode: String = "phonetic" // "phonetic" (ABC->বাংলা) or "native" (কখ)
+    private var hiInputMode: String = "phonetic" // "phonetic" (ABC->हिन्दी) or "native" (कख)
+    private var incognitoMode = false
+    private var emojiSearchQuery: String = ""
+    private var pendingOtp: String? = null
+    private var pendingOtpAtMs: Long = 0L
+    private var clipListenerRegistered = false
+    private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+        handleClipboardChanged()
+    }
     private var shifted = false
     private var capsLock = false
     private var lastShiftTapMs = 0L
@@ -151,11 +161,13 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         cfg = ImePrefs.load(this)
         languageCode = cfg.language.takeIf { it in SUPPORTED_LANGS } ?: "en"
         bnInputMode = cfg.bnInputMode
+        hiInputMode = cfg.hiInputMode
         oneHandedMode = OneHandedMode.fromName(cfg.oneHandedMode)
-        customMacros = TypingExperienceEngine.restoreMacros(ImePrefs.loadMacros(this))
+        customMacros = ImePrefs.loadMacrosSynced(this)
         perAppLangs = TypingExperienceEngine.restorePerAppLangs(ImePrefs.loadPerAppLangs(this))
         cachedRecentWords = ImePrefs.recentWords(this).toMutableList()
         habits.restore(ImePrefs.loadHabits(this))
+        registerClipListener()
         refreshMetricsAndPalette()
         lastUiSignature = currentUiSignature()
 
@@ -196,7 +208,9 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         cfg = ImePrefs.load(this)
         languageCode = cfg.language.takeIf { it in SUPPORTED_LANGS } ?: "en"
         bnInputMode = cfg.bnInputMode
+        hiInputMode = cfg.hiInputMode
         oneHandedMode = OneHandedMode.fromName(cfg.oneHandedMode)
+        customMacros = ImePrefs.loadMacrosSynced(this)
         cachedRecentWords = ImePrefs.recentWords(this).toMutableList()
         sensitive = attribute?.let { isSensitive(it) } ?: false
         activePackageName = attribute?.packageName.orEmpty()
@@ -279,9 +293,53 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         super.onFinishInput()
     }
 
+    private fun isPrivate(): Boolean = sensitive || incognitoMode
+
+    private fun registerClipListener() {
+        if (clipListenerRegistered) return
+        try {
+            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cb.addPrimaryClipChangedListener(clipChangedListener)
+            clipListenerRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleClipboardChanged() {
+        if (isPrivate()) return
+        try {
+            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cb.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()?.take(500).orEmpty()
+            if (text.isBlank()) return
+            val otp = SmartUtilitiesEngine.detectOtp(text)
+            if (otp != null) {
+                // Keep OTP codes strictly transient — never save into persistent clipboard history!
+                pendingOtp = otp
+                pendingOtpAtMs = System.currentTimeMillis()
+                updateSuggestions()
+                return
+            }
+            if (!cfg.clipboardEnabled) return
+            val history = ImePrefs.clipboardHistory(this)
+            if (text !in history) {
+                history.add(0, text)
+                ImePrefs.saveClipboardHistory(this, history)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onDestroy() {
         stopDeleteRepeat()
         persistHabitsIfDirty()
+        if (clipListenerRegistered) {
+            try {
+                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cb.removePrimaryClipChangedListener(clipChangedListener)
+            } catch (_: Exception) {
+            }
+            clipListenerRegistered = false
+        }
         mainHandler.removeCallbacksAndMessages(null)
         deleteHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
@@ -323,13 +381,18 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             isLandscape = isLandscape,
             oneHandedMode = oneHandedMode,
         )
-        palette = KeyboardTheme.palette(isDark(), cfg.accentColor.toInt())
+        palette = KeyboardTheme.palette(
+            isDark = isDark(),
+            configuredAccent = cfg.accentColor.toInt(),
+            amoledDark = cfg.amoledDark,
+            keyBorders = cfg.keyBorders,
+        )
     }
 
     private fun currentUiSignature(): String {
         val dm = resources.displayMetrics
         val orient = resources.configuration.orientation
-        return "${dm.widthPixels}x${dm.heightPixels}@${dm.density}|$orient|${isDark()}|${cfg.accentColor}|${cfg.heightFactor}|${cfg.numberRow}|$languageCode|$bnInputMode|${oneHandedMode.name}"
+        return "${dm.widthPixels}x${dm.heightPixels}@${dm.density}|$orient|${isDark()}|${cfg.amoledDark}|${cfg.keyBorders}|${cfg.accentColor}|${cfg.heightFactor}|${cfg.numberRow}|$languageCode|$bnInputMode|$hiInputMode|${oneHandedMode.name}|$incognitoMode"
     }
 
     private fun refreshThemeAndGeometry(force: Boolean = false) {
@@ -361,10 +424,12 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     private fun isBnNative(): Boolean = languageCode == "bn" && bnInputMode == "native"
     private fun isBnPhonetic(): Boolean = languageCode == "bn" && bnInputMode != "native"
+    private fun isHiNative(): Boolean = languageCode == "hi" && hiInputMode == "native"
+    private fun isHiPhonetic(): Boolean = languageCode == "hi" && hiInputMode != "native"
 
     private fun languageDisplayName(code: String): String = when (code) {
         "bn" -> if (bnInputMode == "native") "বাংলা (কখ)" else "বাংলা (Abc)"
-        "hi" -> "हिन्दी"
+        "hi" -> if (hiInputMode == "native") "हिन्दी (कख)" else "हिन्दी (Abc)"
         else -> "English"
     }
 
@@ -375,19 +440,13 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     }
 
     private fun feedback(view: View) {
-        if (cfg.haptics) {
-            try {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            } catch (_: Exception) {
-            }
-        }
-        if (cfg.sound) {
-            try {
-                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                am.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
-            } catch (_: Exception) {
-            }
-        }
+        ImeFeedback.tap(
+            context = this,
+            view = view,
+            haptics = cfg.haptics,
+            strengthMs = cfg.hapticStrengthMs,
+            sound = cfg.sound,
+        )
     }
 
     private fun iconButton(
@@ -700,6 +759,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             if (lastRenderedSensitive != true) {
                 lastRenderedSensitive = true
                 lastRenderedSlots = null
+                (noticeView.getChildAt(1) as? TextView)?.text = "Password field · learning & AI off"
                 noticeView.visibility = View.VISIBLE
                 rowViews.visibility = View.GONE
             }
@@ -720,39 +780,55 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         var isHighlightedPrimary = false
         var detectedEntity: SmartEntity? = null
 
-        if (activeWord.isNotEmpty()) {
-            // Text Expander / Shortcode macro match (disabled in sensitive & CODE fields).
-            if (!sensitive && appContext != AppContext.CODE) {
+        // Inline offline calculator (`25*4=` -> `100`) & Date/Time shortcuts (`today`, `now`, `আজ`)
+        val beforeExpr = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+            .substringAfterLast(' ').substringAfterLast('\n')
+        val calcResult = SmartUtilitiesEngine.evaluateInlineCalc(beforeExpr)
+        if (calcResult != null) {
+            candidates.add(calcResult)
+            isHighlightedPrimary = true
+        }
+
+        // Transient 1-tap OTP pill (valid for 2 minutes; never saved to clipboard history!)
+        val activeOtp = pendingOtp?.takeIf { System.currentTimeMillis() - pendingOtpAtMs <= 120_000L }
+        if (pendingOtp != null && activeOtp == null) pendingOtp = null
+
+        if (incognitoMode && activeWord.isEmpty() && activeOtp == null && calcResult == null) {
+            (noticeView.getChildAt(1) as? TextView)?.text = "Incognito ON · learning & clipboard paused"
+            noticeView.visibility = View.VISIBLE
+            rowViews.visibility = View.GONE
+            lastRenderedSensitive = false
+            lastRenderedSlots = null
+            return
+        }
+
+        if (activeWord.isNotEmpty() && calcResult == null) {
+            SmartUtilitiesEngine.dateTimeShortcut(activeWord)?.let { dt ->
+                candidates.add(dt)
+                isHighlightedPrimary = true
+            }
+            // Text Expander / Shortcode macro match (disabled in private & CODE fields).
+            if (!isPrivate() && appContext != AppContext.CODE) {
                 TypingExperienceEngine.matchMacro(activeWord, customMacros)?.let { macro ->
                     candidates.add(macro.expansion)
                     isHighlightedPrimary = true
                 }
             }
-            if (isBnPhonetic() && currentWord.isNotEmpty()) {
+            if ((isBnPhonetic() || isHiPhonetic()) && currentWord.isNotEmpty()) {
                 isHighlightedPrimary = true
-                // Gboard-style ABC->বাংলা: center = best Bengali conversion, side = variant/completion or raw Latin word.
-                val bnCandidates = Transliteration.candidates(activeWord, "bn")
-                bnCandidates.forEach { if (it !in candidates) candidates.add(it) }
+                val nativeCandidates = Transliteration.candidates(activeWord, languageCode)
+                nativeCandidates.forEach { if (it !in candidates) candidates.add(it) }
                 if (candidates.size < 3 && activeWord !in candidates) {
                     candidates.add(activeWord)
                 }
             } else {
                 val bilingual = habits.detectBilingualHint(activeWord, languageCode)
-                if ((languageCode == "hi" && currentWord.isNotEmpty()) || bilingual != null) {
-                    isHighlightedPrimary = true
-                }
-                val ranked = habits.rankActiveWord(
-                    word = activeWord,
-                    activeLanguage = if (isBnNative()) "en" else languageCode,
-                    context = appContext,
-                    includeAutocorrect = cfg.autocorrect,
-                    recentWords = cachedRecentWords,
-                )
-                if (isBnNative()) {
-                    // Use native Bengali corpus/bigrams/habits directly without Roman phonetic conversion.
+                if (bilingual != null) isHighlightedPrimary = true
+                if (isBnNative() || isHiNative()) {
+                    val nativeLang = if (isBnNative()) "bn" else "hi"
                     val nativeSugs = SuggestionCorpus.suggest(
                         word = activeWord,
-                        language = "bn",
+                        language = nativeLang,
                         recentWords = cachedRecentWords,
                         includeAutocorrect = cfg.autocorrect,
                     )
@@ -762,11 +838,17 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                     for (c in nativeSugs) {
                         if (c !in candidates) candidates.add(c)
                     }
-                    if (candidates.isEmpty()) {
-                        candidates.addAll(SuggestionCorpus.starters("bn"))
-                    }
+                    if (candidates.isEmpty()) candidates.addAll(SuggestionCorpus.starters(nativeLang))
                 } else {
-                    candidates.addAll(ranked)
+                    candidates.addAll(
+                        habits.rankActiveWord(
+                            word = activeWord,
+                            activeLanguage = languageCode,
+                            context = appContext,
+                            includeAutocorrect = cfg.autocorrect,
+                            recentWords = cachedRecentWords,
+                        ),
+                    )
                 }
             }
             // Surface URL/email smart actions calmly right when user types an entity.
@@ -786,6 +868,10 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                 candidates.add("Copy")
                 candidates.add("Search")
                 isHighlightedPrimary = true
+            } else if (activeOtp != null) {
+                candidates.add("OTP: $activeOtp")
+                isHighlightedPrimary = true
+                candidates.addAll(habits.idleSuggestions(lastCommittedWord, languageCode, appContext).take(2))
             } else if (pendingUndo?.kind == UndoRecord.Kind.BULK_DELETE) {
                 candidates.add("Undo")
                 isHighlightedPrimary = true
@@ -857,6 +943,25 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     private fun replaceCurrentWord(replacement: String) {
         val ic = currentInputConnection ?: return
+        if (replacement.startsWith("OTP: ")) {
+            val code = replacement.removePrefix("OTP: ").trim()
+            pendingOtp = null
+            ic.commitText(code, 1)
+            currentWord.clear()
+            updateSuggestions()
+            return
+        }
+        // Inline calculator tap: append result right after '=' instead of overwriting the expression.
+        val beforeExpr = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+            .substringAfterLast(' ').substringAfterLast('\n')
+        val calcCheck = SmartUtilitiesEngine.evaluateInlineCalc(beforeExpr)
+        if (calcCheck != null && replacement == calcCheck) {
+            ic.commitText("$calcCheck ", 1)
+            currentWord.clear()
+            composingActive = false
+            updateSuggestions()
+            return
+        }
         if (replacement == "Undo" && pendingUndo?.kind == UndoRecord.Kind.BULK_DELETE) {
             val restored = pendingUndo?.original.orEmpty()
             pendingUndo = null
@@ -874,7 +979,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         if (SuggestionCorpus.isEmojiCandidate(replacement)) {
             // Emoji discovery appends right after the word instead of erasing it.
             val active = if (currentWord.isNotEmpty()) currentWord.toString() else wordBeforeCursor()
-            if (languageCode != "en" && !isBnNative() && currentWord.isNotEmpty()) {
+            if (languageCode != "en" && !isBnNative() && !isHiNative() && currentWord.isNotEmpty()) {
                 flushTransliteration()
             } else if (composingActive) {
                 ic.finishComposingText()
@@ -882,7 +987,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             }
             val prefix = if (active.isNotEmpty()) " " else ""
             ic.commitText("$prefix$replacement ", 1)
-            if (!sensitive) {
+            if (!isPrivate()) {
                 habits.recordEmoji(replacement)
                 ImePrefs.addRecentEmoji(this, replacement)
                 schedulePersistHabits()
@@ -964,7 +1069,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     }
 
     private fun rememberRecentWord(word: String, previousWord: String = "") {
-        if (sensitive || word.isBlank()) return
+        if (isPrivate() || word.isBlank()) return
         cachedRecentWords.remove(word)
         cachedRecentWords.add(0, word)
         if (cachedRecentWords.size > 40) {
@@ -1020,6 +1125,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             languageName = languageDisplayName(languageCode),
             languageCode = languageCode,
             bnNative = isBnNative(),
+            hiNative = isHiNative(),
             adaptiveSpaceBoost = habits.adaptiveSpaceBoost(),
         )
         // Cache exact letter centers & safe glide Y-bounds for GlideKeyboardContainer.
@@ -1179,19 +1285,23 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     override fun onAlternateSelected(text: String) {
         when (text) {
             "English" -> {
-                switchLanguageMode("en", bnInputMode)
+                switchLanguageMode("en", bnInputMode, hiInputMode)
                 return
             }
             "বাংলা (Abc)" -> {
-                switchLanguageMode("bn", "phonetic")
+                switchLanguageMode("bn", "phonetic", hiInputMode)
                 return
             }
             "বাংলা (কখ)" -> {
-                switchLanguageMode("bn", "native")
+                switchLanguageMode("bn", "native", hiInputMode)
                 return
             }
-            "हिन्दी" -> {
-                switchLanguageMode("hi", bnInputMode)
+            "हिन्दी", "हिन्दी (Abc)" -> {
+                switchLanguageMode("hi", bnInputMode, "phonetic")
+                return
+            }
+            "हिन्दी (कख)" -> {
+                switchLanguageMode("hi", bnInputMode, "native")
                 return
             }
         }
@@ -1202,9 +1312,10 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun switchLanguageMode(newLang: String, newBnMode: String) {
+    private fun switchLanguageMode(newLang: String, newBnMode: String, newHiMode: String = hiInputMode) {
         languageCode = newLang
         bnInputMode = if (newBnMode == "native") "native" else "phonetic"
+        hiInputMode = if (newHiMode == "native") "native" else "phonetic"
         shifted = false
         capsLock = false
         symbols = false
@@ -1212,7 +1323,8 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         composingActive = false
         ImePrefs.saveLanguage(this, languageCode)
         ImePrefs.saveBnInputMode(this, bnInputMode)
-        if (!sensitive && activePackageName.isNotBlank()) {
+        ImePrefs.saveHiInputMode(this, hiInputMode)
+        if (!isPrivate() && activePackageName.isNotBlank()) {
             perAppLangs[activePackageName] = AppLanguageChoice(languageCode, bnInputMode)
             ImePrefs.savePerAppLangs(this, TypingExperienceEngine.serializePerAppLangs(perAppLangs))
         }
@@ -1245,7 +1357,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     override fun isKeyPreviewEnabled(): Boolean = cfg.keyPreview
 
     override fun isGlideAllowedAt(xPx: Float, yPx: Float): Boolean {
-        if (!cfg.glideTyping || symbols || isBnNative() || languageCode == "hi" || lastGlideCenters.isEmpty()) {
+        if (!cfg.glideTyping || symbols || isBnNative() || isHiNative() || languageCode == "hi" || lastGlideCenters.isEmpty()) {
             return false
         }
         if (yPx < lastLetterRowTopY || yPx > lastLetterRowBottomY) return false
@@ -1404,7 +1516,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     private fun commitLetter(text: String) {
         val ic = currentInputConnection ?: return
         val now = System.currentTimeMillis()
-        if (!sensitive && lastKeyTapMs > 0L) {
+        if (!isPrivate() && lastKeyTapMs > 0L) {
             habits.recordKeyInterval(now - lastKeyTapMs)
         }
         lastKeyTapMs = now
@@ -1414,14 +1526,14 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         val isAvroMark = isBnPhonetic() && text.length == 1 && text[0] in setOf(':', '^', '~', '`')
 
         if (isWordPiece || isAvroMark) {
-            val keepCase = (shifted || capsLock) && (languageCode == "en" || isBnPhonetic())
+            val keepCase = (shifted || capsLock) && (languageCode == "en" || isBnPhonetic() || isHiPhonetic())
             currentWord.append(if (keepCase) text else text.lowercase())
             // Resume smart suggestions cleanly when typing if the user had expanded the toolbar.
             if (userPinnedExpanded && cfg.suggestions && !sensitive) {
                 userPinnedExpanded = false
             }
             // Real inline composing text (underlined) for smooth flicker-free Indic phonetic typing!
-            if (isBnPhonetic() || languageCode == "hi") {
+            if (isBnPhonetic() || isHiPhonetic()) {
                 ic.setComposingText(currentWord.toString(), 1)
                 composingActive = true
             } else {
@@ -1449,7 +1561,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                 textBefore = beforeText,
                 elapsedMs = now - lastSpaceTapMs,
                 languageCode = languageCode,
-                bnNative = isBnNative(),
+                bnNative = isBnNative() || isHiNative(),
                 enabled = cfg.doubleSpacePeriod,
             )
             if (dbl != null) {
@@ -1470,14 +1582,14 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
 
         val finishedWord = currentWord.toString()
-        val macroMatch = if (separator == " " && !sensitive && appContext != AppContext.CODE) {
+        val macroMatch = if (separator == " " && !isPrivate() && appContext != AppContext.CODE) {
             TypingExperienceEngine.matchMacro(finishedWord, customMacros)
         } else {
             null
         }
         val convertedWord = when {
             macroMatch != null -> macroMatch.expansion
-            languageCode != "en" && !isBnNative() && finishedWord.isNotEmpty() ->
+            languageCode != "en" && !isBnNative() && !isHiNative() && finishedWord.isNotEmpty() ->
                 Transliteration.convert(finishedWord, languageCode)
             else -> finishedWord
         }
@@ -1501,7 +1613,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             }
         }
 
-        if (!sensitive && convertedWord.isNotBlank()) {
+        if (!isPrivate() && convertedWord.isNotBlank()) {
             rememberRecentWord(convertedWord, previousWord = lastCommittedWord)
         }
         lastCommittedWord = if (separator == " ") convertedWord else ""
@@ -1513,13 +1625,13 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     private fun commitEnter() {
         val ic = currentInputConnection ?: return
         val finishedWord = currentWord.toString()
-        val convertedWord = if (languageCode != "en" && !isBnNative() && finishedWord.isNotEmpty()) {
+        val convertedWord = if (languageCode != "en" && !isBnNative() && !isHiNative() && finishedWord.isNotEmpty()) {
             Transliteration.convert(finishedWord, languageCode)
         } else {
             finishedWord
         }
         flushTransliteration()
-        if (!sensitive && convertedWord.isNotBlank()) {
+        if (!isPrivate() && convertedWord.isNotBlank()) {
             rememberRecentWord(convertedWord, previousWord = lastCommittedWord)
         }
         lastCommittedWord = ""
@@ -1540,7 +1652,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     private fun flushTransliteration() {
         val ic = currentInputConnection ?: return
-        if (languageCode == "en" || isBnNative() || currentWord.isEmpty()) {
+        if (languageCode == "en" || isBnNative() || isHiNative() || currentWord.isEmpty()) {
             if (composingActive) {
                 ic.finishComposingText()
                 composingActive = false
@@ -1575,7 +1687,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
         pendingUndo = null
         if (currentWord.isNotEmpty()) {
-            if (!sensitive && currentWord.last() in setOf('b', 'n', 'v', 'c', 'm')) {
+            if (!isPrivate() && currentWord.last() in setOf('b', 'n', 'v', 'c', 'm')) {
                 habits.recordSpaceMiss()
             }
             currentWord.deleteCharAt(currentWord.length - 1)
@@ -1692,31 +1804,18 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         showPanel(buildEmojiPanel(), PanelKind.EMOJI, animate = animate)
     }
 
-    private fun emojiListForTab(tab: EmojiTab): List<String> = when (tab) {
-        EmojiTab.RECENT -> ImePrefs.recentEmojis(this).ifEmpty {
-            listOf("😀", "😂", "😊", "❤️", "👍", "🙏", "🔥", "🎉")
+    private fun emojiListForTab(tab: EmojiTab): List<String> {
+        if (emojiSearchQuery.isNotBlank()) return EmojiCatalog.search(emojiSearchQuery)
+        return when (tab) {
+            EmojiTab.RECENT -> ImePrefs.recentEmojis(this).ifEmpty {
+                listOf("😀", "😂", "😊", "❤️", "👍", "🙏", "🔥", "🎉")
+            }
+            EmojiTab.SMILEYS -> EmojiCatalog.SMILEYS
+            EmojiTab.HANDS -> EmojiCatalog.HANDS
+            EmojiTab.HEARTS -> EmojiCatalog.HEARTS
+            EmojiTab.FOOD -> EmojiCatalog.FOOD
+            EmojiTab.OBJECTS -> EmojiCatalog.OBJECTS
         }
-        EmojiTab.SMILEYS -> listOf(
-            "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎",
-            "🤔", "😅", "😇", "🙂", "😉", "😋", "🤩", "🥰",
-            "😴", "😢", "😭", "😡", "🥺", "😳", "🤯", "🤗",
-            "😌", "😬", "🤫", "🤭", "🥳", "😏", "😔", "😷",
-        )
-        EmojiTab.HANDS -> listOf(
-            "👍", "👎", "👏", "🙏", "🙌", "🤝", "👋", "✌️",
-            "🤞", "👌", "🤌", "💪", "☝️", "👉", "👈", "🫶",
-            "✍️", "🤟", "🤙", "👊", "✊", "🫡", "🤗", "🙋",
-        )
-        EmojiTab.HEARTS -> listOf(
-            "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍",
-            "💔", "❤️‍🔥", "💕", "💖", "💗", "💯", "✨", "⭐",
-            "🔥", "🎉", "🎂", "🌹", "🌸", "🦋", "☀️", "🌙",
-        )
-        EmojiTab.OBJECTS -> listOf(
-            "📱", "💻", "⌨️", "📚", "📝", "💰", "⏰", "☕",
-            "🍕", "🍔", "🍎", "🚗", "✈️", "🏠", "⚽", "🏏",
-            "🎵", "🎬", "📷", "⚡", "🌧️", "✅", "❌", "⚠️",
-        )
     }
 
     private fun buildEmojiPanel(): View {
@@ -1735,6 +1834,40 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             iconSizePx = dp(20f),
         ) { deleteOnce() }
         root.addView(panelHeader("Emoji", trailing = deleteBtn))
+
+        // Quick keyword search bar (EN / BN / HI) right above tabs
+        val searchScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(metrics.contentLeftPx + dp(6f), 0, metrics.contentLeftPx + dp(6f), dp(3f))
+        }
+        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val searchChips = listOf("" to "All", "happy" to "happy", "love" to "love", "চা" to "চা", "ধন্যবাদ" to "thanks", "laugh" to "laugh", "fire" to "fire", "party" to "party", "food" to "food", "call" to "call", "money" to "money", "night" to "night")
+        for ((q, lbl) in searchChips) {
+            val active = emojiSearchQuery == q && q.isNotEmpty()
+            searchRow.addView(
+                TextView(this).apply {
+                    text = if (q.isEmpty()) "All" else "🔍 $lbl"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(if (active) palette.enterIconColor else palette.secondaryText)
+                    background = KeyboardTheme.roundedRect(
+                        if (active) palette.aiAccent else palette.cardBg,
+                        dp(11f).toFloat(),
+                    )
+                    setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginEnd = dp(5f) }
+                    setOnClickListener {
+                        feedback(it)
+                        emojiSearchQuery = q
+                        openEmojiPanel(animate = false)
+                    }
+                },
+            )
+        }
+        searchScroll.addView(searchRow)
+        root.addView(searchScroll)
 
         val tabScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -1798,7 +1931,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                         setOnClickListener {
                             feedback(it)
                             currentInputConnection?.commitText(emoji, 1)
-                            if (!sensitive) {
+                            if (!isPrivate()) {
                                 habits.recordEmoji(emoji)
                                 schedulePersistHabits()
                                 ImePrefs.addRecentEmoji(this@TypeGeniusIME, emoji)
@@ -1834,24 +1967,32 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             )
         }
         val history = ImePrefs.clipboardHistory(this)
-        if (!sensitive && cfg.clipboardEnabled) {
+        val pinnedClips = ImePrefs.loadPinnedClips(this)
+        if (!isPrivate() && cfg.clipboardEnabled) {
             try {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val current = clipboard.primaryClip
                 if (current != null && current.itemCount > 0) {
                     val text = current.getItemAt(0).coerceToText(this)?.toString()?.take(500)
-                    if (!text.isNullOrBlank() && text !in history) {
-                        history.add(0, text)
-                        ImePrefs.saveClipboardHistory(this, history)
+                    if (!text.isNullOrBlank()) {
+                        val otp = SmartUtilitiesEngine.detectOtp(text)
+                        if (otp != null) {
+                            pendingOtp = otp
+                            pendingOtpAtMs = System.currentTimeMillis()
+                        } else if (text !in history) {
+                            history.add(0, text)
+                            ImePrefs.saveClipboardHistory(this, history)
+                        }
                     }
                 }
             } catch (_: Exception) {
             }
         }
-        val clearBtn = if (!sensitive && cfg.clipboardEnabled && history.isNotEmpty()) {
+        val mergedClips = (pinnedClips + history.filterNot { it in pinnedClips }).distinct()
+        val clearBtn = if (!isPrivate() && cfg.clipboardEnabled && history.isNotEmpty()) {
             iconButton(
                 icon = KeyboardIcons.trash(palette.secondaryText),
-                desc = "Clear clipboard history",
+                desc = "Clear unpinned clipboard history",
                 sizeDp = 34f,
                 iconSizePx = dp(18f),
             ) {
@@ -1861,7 +2002,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         } else {
             null
         }
-        root.addView(panelHeader("Clipboard", trailing = clearBtn))
+        root.addView(panelHeader(if (incognitoMode) "Clipboard (Incognito)" else "Clipboard", trailing = clearBtn))
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -1875,12 +2016,14 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
         when {
             sensitive -> list.addView(emptyStateCard("Clipboard history is turned off in password fields."))
+            incognitoMode -> list.addView(emptyStateCard("Incognito mode is on — clipboard capture is paused."))
             !cfg.clipboardEnabled -> list.addView(
                 emptyStateCard("Clipboard history is off. Enable it in TypeGenius Settings → Clipboard."),
             )
-            history.isEmpty() -> list.addView(emptyStateCard("Nothing copied yet on this device."))
+            mergedClips.isEmpty() -> list.addView(emptyStateCard("Nothing copied yet on this device."))
             else -> {
-                for (item in history.take(20)) {
+                for (item in mergedClips.take(20)) {
+                    val isPinned = item in pinnedClips
                     val card = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -1888,7 +2031,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                             palette.cardBg,
                             palette.chipPressedBg,
                             dp(10f).toFloat(),
-                            palette.dividerColor,
+                            if (isPinned) palette.aiAccent else palette.dividerColor,
                             max(1, dp(0.75f)),
                         )
                         setPadding(dp(12f), dp(8f), dp(4f), dp(8f))
@@ -1904,10 +2047,18 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                         }
                     }
                     card.addView(
-                        View(this).apply {
-                            background = KeyboardTheme.roundedRect(palette.aiAccent, dp(2f).toFloat())
-                            layoutParams = LinearLayout.LayoutParams(dp(3f), dp(24f)).apply {
-                                marginEnd = dp(10f)
+                        TextView(this).apply {
+                            text = if (isPinned) "★" else "☆"
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                            setTextColor(if (isPinned) palette.aiAccent else palette.secondaryText)
+                            gravity = Gravity.CENTER
+                            layoutParams = LinearLayout.LayoutParams(dp(28f), dp(28f)).apply { marginEnd = dp(4f) }
+                            setOnClickListener {
+                                feedback(it)
+                                val updated = ImePrefs.loadPinnedClips(this@TypeGeniusIME)
+                                if (isPinned) updated.remove(item) else updated.add(0, item)
+                                ImePrefs.savePinnedClips(this@TypeGeniusIME, updated)
+                                openClipboardPanel(animate = false)
                             }
                         },
                     )
@@ -2401,19 +2552,23 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             }
         }
         bnBar.addView(modeChip("বাংলা (Abc)", languageCode == "bn" && bnInputMode == "phonetic") {
-            switchLanguageMode("bn", "phonetic")
+            switchLanguageMode("bn", "phonetic", hiInputMode)
             showKeyboard()
         })
         bnBar.addView(modeChip("বাংলা (কখ)", languageCode == "bn" && bnInputMode == "native") {
-            switchLanguageMode("bn", "native")
+            switchLanguageMode("bn", "native", hiInputMode)
             showKeyboard()
         })
         bnBar.addView(modeChip("English", languageCode == "en") {
-            switchLanguageMode("en", bnInputMode)
+            switchLanguageMode("en", bnInputMode, hiInputMode)
             showKeyboard()
         })
-        bnBar.addView(modeChip("हिन्दी", languageCode == "hi") {
-            switchLanguageMode("hi", bnInputMode)
+        bnBar.addView(modeChip("हिन्दी (Abc)", languageCode == "hi" && hiInputMode == "phonetic") {
+            switchLanguageMode("hi", bnInputMode, "phonetic")
+            showKeyboard()
+        })
+        bnBar.addView(modeChip("हिन्दी (कख)", languageCode == "hi" && hiInputMode == "native") {
+            switchLanguageMode("hi", bnInputMode, "native")
             showKeyboard()
         })
         val bnBarScroll = HorizontalScrollView(this).apply {
@@ -2603,6 +2758,39 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                 openMorePanel(animate = false)
             },
             ToolTile("Snippets", "Macros", KeyboardIcons.clipboard(palette.mainText)) { openSnippetsPanel() },
+            ToolTile("Incognito", if (incognitoMode) "On" else "Off", KeyboardIcons.settings(palette.mainText), tinted = incognitoMode) {
+                incognitoMode = !incognitoMode
+                if (incognitoMode) {
+                    pendingOtp = null
+                    Toast.makeText(this, "Incognito ON — learning & clipboard paused.", Toast.LENGTH_SHORT).show()
+                }
+                updateSuggestions()
+                openMorePanel(animate = false)
+            },
+            ToolTile("AMOLED", if (cfg.amoledDark) "On" else "Off", KeyboardIcons.heightAdjust(palette.mainText)) {
+                val next = !cfg.amoledDark
+                cfg = cfg.copy(amoledDark = next)
+                ImePrefs.saveBoolSetting(this, "amoledDark", next)
+                refreshThemeAndGeometry(force = true)
+                openMorePanel(animate = false)
+            },
+            ToolTile("Borders", if (cfg.keyBorders) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
+                val next = !cfg.keyBorders
+                cfg = cfg.copy(keyBorders = next)
+                ImePrefs.saveBoolSetting(this, "keyBorders", next)
+                refreshThemeAndGeometry(force = true)
+                openMorePanel(animate = false)
+            },
+            ToolTile("Haptic", "${cfg.hapticStrengthMs}ms", KeyboardIcons.mic(palette.mainText)) {
+                val next = when {
+                    cfg.hapticStrengthMs <= 12 -> 20
+                    cfg.hapticStrengthMs <= 24 -> 32
+                    else -> 10
+                }
+                cfg = cfg.copy(hapticStrengthMs = next)
+                ImePrefs.saveIntSetting(this, "hapticStrengthMs", next)
+                openMorePanel(animate = false)
+            },
             ToolTile("AI Reply", "Smart", KeyboardIcons.aiSparkle(palette.aiAccent), tinted = true) { openAiPanel() },
         )
 

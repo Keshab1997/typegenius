@@ -241,14 +241,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 14),
+        Text('Bengali layout', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          segments: const <ButtonSegment<String>>[
+            ButtonSegment(value: 'phonetic', label: Text('বাংলা (Abc)')),
+            ButtonSegment(value: 'native', label: Text('বাংলা (কখ)')),
+          ],
+          selected: <String>{settings.bnInputMode},
+          onSelectionChanged: (v) =>
+              widget.onChanged(settings.copyWith(bnInputMode: v.first)),
+        ),
+        const SizedBox(height: 14),
+        Text('Hindi layout', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          segments: const <ButtonSegment<String>>[
+            ButtonSegment(value: 'phonetic', label: Text('हिन्दी (Abc)')),
+            ButtonSegment(value: 'native', label: Text('हिन्दी (कख)')),
+          ],
+          selected: <String>{settings.hiInputMode},
+          onSelectionChanged: (v) =>
+              widget.onChanged(settings.copyWith(hiInputMode: v.first)),
+        ),
+        const SizedBox(height: 14),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Text(
-              'Bengali and Hindi accept Roman typing (e.g. "ami bhalo achi", '
-              '"main theek hoon") and convert to native script. Long-press '
-              'period (.) for "।" (danda). AI Translate handles full-sentence '
-              'translation through AI Key Hub.',
+              'Bengali and Hindi support both Roman phonetic typing (e.g. '
+              '"ami bhalo achi", "main theek hoon") and direct native keys '
+              '(কখ / कख). English digits stay on the top row with Bengali/Hindi '
+              'digits on long-press. Long-press period (.) for "।" (danda).',
               style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
             ),
           ),
@@ -291,6 +315,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Column(
+            children: <Widget>[
+              SwitchListTile(
+                title: const Text('AMOLED true black'),
+                subtitle: const Text('Pure #000000 background in dark mode'),
+                value: settings.amoledDark,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(amoledDark: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Key borders'),
+                subtitle: const Text('Subtle outline around each keycap'),
+                value: settings.keyBorders,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(keyBorders: v)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text('One-handed mode', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        SegmentedButton<String>(
+          segments: const <ButtonSegment<String>>[
+            ButtonSegment(value: 'OFF', label: Text('Off')),
+            ButtonSegment(value: 'LEFT', label: Text('Left')),
+            ButtonSegment(value: 'RIGHT', label: Text('Right')),
+          ],
+          selected: <String>{settings.oneHandedMode},
+          onSelectionChanged: (v) =>
+              widget.onChanged(settings.copyWith(oneHandedMode: v.first)),
         ),
         const SizedBox(height: 18),
         Text('Accent colour', style: Theme.of(context).textTheme.titleMedium),
@@ -361,7 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           decoration: BoxDecoration(
             color: previewDark
-                ? const Color(0xFF202124)
+                ? (settings.amoledDark ? Colors.black : const Color(0xFF202124))
                 : const Color(0xFFF0F1F5),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
@@ -392,9 +451,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: previewDark
-                                  ? const Color(0xFF3C4043)
+                                  ? (settings.amoledDark
+                                        ? const Color(0xFF18181B)
+                                        : const Color(0xFF3C4043))
                                   : Colors.white,
                               borderRadius: BorderRadius.circular(6),
+                              border: settings.keyBorders
+                                  ? Border.all(
+                                      color: previewDark
+                                          ? Colors.white.withValues(alpha: 0.22)
+                                          : Colors.black.withValues(
+                                              alpha: 0.14,
+                                            ),
+                                    )
+                                  : null,
                             ),
                             child: Text(
                               key,
@@ -532,11 +602,183 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: settings.sound,
                 onChanged: (v) => widget.onChanged(settings.copyWith(sound: v)),
               ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Key popup preview'),
+                subtitle: const Text('Gboard-style bubble on key press'),
+                value: settings.keyPreview,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(keyPreview: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Glide typing'),
+                subtitle: const Text('Swipe across keys to type words'),
+                value: settings.glideTyping,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(glideTyping: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Auto-capitalize'),
+                subtitle: const Text('Capitalize the start of sentences'),
+                value: settings.autoCap,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(autoCap: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Double-space period'),
+                subtitle: const Text('Two quick spaces insert ". " or "। "'),
+                value: settings.doubleSpacePeriod,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(doubleSpacePeriod: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Haptic strength: ${settings.hapticStrengthMs} ms',
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    Slider(
+                      value: settings.hapticStrengthMs.toDouble(),
+                      min: 10,
+                      max: 40,
+                      divisions: 6,
+                      label: '${settings.hapticStrengthMs} ms',
+                      onChanged: settings.haptics
+                          ? (v) => widget.onChanged(
+                              settings.copyWith(hapticStrengthMs: v.round()),
+                            )
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: <Widget>[
+            Text(
+              'Shortcut macros',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add'),
+              onPressed: () => _showAddMacroDialog(settings),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Card(
+          child: settings.macros.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'No shortcuts yet. Example: "omw" → "On my way!". '
+                    'Synced live with the keyboard Snippets panel.',
+                  ),
+                )
+              : Column(
+                  children: <Widget>[
+                    for (final (i, m) in settings.macros.indexed)
+                      Column(
+                        children: <Widget>[
+                          ListTile(
+                            leading: const Icon(Icons.bolt, size: 20),
+                            title: Text(m.trigger),
+                            subtitle: Text(
+                              m.expansion,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              tooltip: 'Delete shortcut',
+                              onPressed: () {
+                                final next = List<TextMacroEntry>.from(
+                                  settings.macros,
+                                )..removeAt(i);
+                                widget.onChanged(
+                                  settings.copyWith(macros: next),
+                                );
+                              },
+                            ),
+                          ),
+                          if (i < settings.macros.length - 1)
+                            const Divider(height: 1, indent: 56),
+                        ],
+                      ),
+                  ],
+                ),
+        ),
       ],
     );
+  }
+
+  Future<void> _showAddMacroDialog(SettingsModel settings) async {
+    final triggerCtrl = TextEditingController();
+    final expansionCtrl = TextEditingController();
+    final result = await showDialog<TextMacroEntry>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add shortcut macro'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            TextField(
+              controller: triggerCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Shortcut (e.g. omw)',
+              ),
+              autocorrect: false,
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: expansionCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Expands to (e.g. On my way!)',
+              ),
+              maxLines: 2,
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final t = triggerCtrl.text.trim();
+              final e = expansionCtrl.text.trim();
+              if (t.isNotEmpty && e.isNotEmpty) {
+                Navigator.of(ctx).pop(TextMacroEntry(trigger: t, expansion: e));
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    triggerCtrl.dispose();
+    expansionCtrl.dispose();
+    if (result != null) {
+      final next = List<TextMacroEntry>.from(settings.macros)
+        ..removeWhere(
+          (m) => m.trigger.toLowerCase() == result.trigger.toLowerCase(),
+        )
+        ..add(result);
+      widget.onChanged(settings.copyWith(macros: next));
+    }
   }
 
   Widget _clipboardPage(SettingsModel settings) {
@@ -554,6 +796,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 14),
+        if (settings.pinnedClips.isNotEmpty) ...<Widget>[
+          Text('Pinned clips', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Card(
+            child: Column(
+              children: <Widget>[
+                for (final (i, item) in settings.pinnedClips.indexed)
+                  Column(
+                    children: <Widget>[
+                      ListTile(
+                        leading: Icon(
+                          Icons.push_pin,
+                          size: 19,
+                          color: scheme.primary,
+                        ),
+                        title: Text(
+                          item,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          tooltip: 'Unpin',
+                          onPressed: () {
+                            final next = List<String>.from(settings.pinnedClips)
+                              ..removeAt(i);
+                            widget.onChanged(
+                              settings.copyWith(pinnedClips: next),
+                            );
+                          },
+                        ),
+                      ),
+                      if (i < settings.pinnedClips.length - 1)
+                        const Divider(height: 1, indent: 56),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
         if (settings.clipboardHistory.isEmpty)
           Card(
             child: Padding(

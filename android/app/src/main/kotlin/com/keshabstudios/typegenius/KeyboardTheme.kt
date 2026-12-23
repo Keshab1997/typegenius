@@ -37,13 +37,19 @@ data class KeyboardPalette(
     val iconRippleBg: Int,
     val popupBg: Int,
     val popupStroke: Int,
+    val keyBorderColor: Int = 0,
 )
 
 object KeyboardTheme {
 
     private const val DEFAULT_SETTINGS_ACCENT = 0xFF8B5CF6.toInt()
 
-    fun palette(isDark: Boolean, configuredAccent: Int = DEFAULT_SETTINGS_ACCENT): KeyboardPalette {
+    fun palette(
+        isDark: Boolean,
+        configuredAccent: Int = DEFAULT_SETTINGS_ACCENT,
+        amoledDark: Boolean = false,
+        keyBorders: Boolean = false,
+    ): KeyboardPalette {
         val aiAccent = if (configuredAccent == DEFAULT_SETTINGS_ACCENT) {
             if (isDark) 0xFFA78BFA.toInt() else 0xFF7C3AED.toInt()
         } else {
@@ -56,7 +62,35 @@ object KeyboardTheme {
         }
         val enterFg = contrastOn(enterBg)
 
-        return if (isDark) {
+        return if (isDark && amoledDark) {
+            KeyboardPalette(
+                isDark = true,
+                keyboardBg = 0xFF000000.toInt(),
+                normalKeyBg = 0xFF18181B.toInt(),
+                normalKeyPressedBg = 0xFF2D2D32.toInt(),
+                normalKeyShadow = 0xFF000000.toInt(),
+                specialKeyBg = 0xFF0F0F12.toInt(),
+                specialKeyPressedBg = 0xFF222226.toInt(),
+                specialKeyShadow = 0xFF000000.toInt(),
+                mainText = 0xFFFFFFFF.toInt(),
+                secondaryText = 0xFFA1A1AA.toInt(),
+                aiAccent = aiAccent,
+                aiTintBg = withAlpha(aiAccent, 0x2B),
+                aiTintPressedBg = withAlpha(aiAccent, 0x45),
+                enterKeyBg = enterBg,
+                enterKeyPressedBg = adjustBrightness(enterBg, 0.85f),
+                enterIconColor = enterFg,
+                shiftActiveBg = withAlpha(aiAccent, 0x33),
+                dividerColor = 0x24FFFFFF,
+                cardBg = 0xFF121215.toInt(),
+                chipBg = 0xFF18181B.toInt(),
+                chipPressedBg = 0xFF2D2D32.toInt(),
+                iconRippleBg = 0x22FFFFFF,
+                popupBg = 0xFF26262B.toInt(),
+                popupStroke = if (keyBorders) 0x30FFFFFF else 0x22FFFFFF,
+                keyBorderColor = if (keyBorders) 0x2EFFFFFF else 0,
+            )
+        } else if (isDark) {
             KeyboardPalette(
                 isDark = true,
                 keyboardBg = 0xFF202124.toInt(),
@@ -82,6 +116,7 @@ object KeyboardTheme {
                 iconRippleBg = 0x1FFFFFFF,
                 popupBg = 0xFF484B50.toInt(),
                 popupStroke = 0x26FFFFFF,
+                keyBorderColor = if (keyBorders) 0x28FFFFFF else 0,
             )
         } else {
             KeyboardPalette(
@@ -109,6 +144,7 @@ object KeyboardTheme {
                 iconRippleBg = 0x16202124,
                 popupBg = 0xFFFFFFFF.toInt(),
                 popupStroke = 0x1F202124,
+                keyBorderColor = if (keyBorders) 0x24202124 else 0,
             )
         }
     }
@@ -131,9 +167,11 @@ object KeyboardTheme {
         shadowColor: Int,
         radiusPx: Float,
         shadowHeightPx: Int,
+        borderColor: Int = 0,
+        borderWidthPx: Int = 0,
     ): Drawable {
         val shadow = roundedRect(shadowColor, radiusPx)
-        val face = roundedRect(fillColor, radiusPx)
+        val face = roundedRect(fillColor, radiusPx, borderColor, borderWidthPx)
         return LayerDrawable(arrayOf(shadow, face)).apply {
             setLayerInset(0, 0, shadowHeightPx, 0, 0)
             setLayerInset(1, 0, 0, 0, shadowHeightPx)

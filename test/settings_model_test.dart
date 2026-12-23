@@ -80,4 +80,47 @@ void main() {
     await repo.save(const SettingsModel(aiUsageCount: 3));
     expect((await repo.load()).aiUsageCount, 3);
   });
+
+  test('Batch 10 IME sync fields round-trip & clamp safely', () {
+    const original = SettingsModel(
+      language: AppLanguage.hindi,
+      bnInputMode: 'native',
+      hiInputMode: 'native',
+      oneHandedMode: 'LEFT',
+      keyPreview: false,
+      autoCap: false,
+      doubleSpacePeriod: false,
+      glideTyping: false,
+      amoledDark: true,
+      keyBorders: true,
+      hapticStrengthMs: 32,
+      pinnedClips: <String>['pin-1'],
+      macros: <TextMacroEntry>[
+        TextMacroEntry(trigger: 'omw', expansion: 'On my way!'),
+      ],
+    );
+    final restored = SettingsModel.fromJson(original.toJson());
+    expect(restored.bnInputMode, 'native');
+    expect(restored.hiInputMode, 'native');
+    expect(restored.oneHandedMode, 'LEFT');
+    expect(restored.keyPreview, isFalse);
+    expect(restored.autoCap, isFalse);
+    expect(restored.doubleSpacePeriod, isFalse);
+    expect(restored.glideTyping, isFalse);
+    expect(restored.amoledDark, isTrue);
+    expect(restored.keyBorders, isTrue);
+    expect(restored.hapticStrengthMs, 32);
+    expect(restored.pinnedClips, <String>['pin-1']);
+    expect(restored.macros.single.trigger, 'omw');
+    expect(restored.macros.single.expansion, 'On my way!');
+
+    final clamped = SettingsModel.fromJson(<String, dynamic>{
+      'hapticStrengthMs': 999,
+      'bnInputMode': 'invalid',
+      'oneHandedMode': 'CENTER',
+    });
+    expect(clamped.hapticStrengthMs, 40);
+    expect(clamped.bnInputMode, 'phonetic');
+    expect(clamped.oneHandedMode, 'OFF');
+  });
 }

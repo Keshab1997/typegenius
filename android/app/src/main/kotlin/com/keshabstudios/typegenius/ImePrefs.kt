@@ -10,11 +10,15 @@ import org.json.JSONObject
 data class ImeSettings(
     val language: String = "en",
     val bnInputMode: String = "phonetic", // "phonetic" (ABC->বাংলা) or "native" (কখ)
+    val hiInputMode: String = "phonetic", // "phonetic" (ABC->हिन्दी) or "native" (कख)
     val oneHandedMode: String = "OFF", // "OFF", "LEFT", "RIGHT"
     val keyPreview: Boolean = true,
     val autoCap: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
     val glideTyping: Boolean = true,
+    val amoledDark: Boolean = false,
+    val keyBorders: Boolean = false,
+    val hapticStrengthMs: Int = 18,
     val themeMode: String = "system",
     val accentColor: Long = 0xFF8B5CF6,
     val heightFactor: Float = 1.0f,
@@ -45,6 +49,8 @@ object ImePrefs {
     private const val RECENT_EMOJI_KEY = "typegenius_recent_emojis"
     private const val HABITS_KEY = "typegenius_habits_v1"
     private const val MACROS_KEY = "typegenius_macros_v1"
+    private const val MACROS_JSON_KEY = "macros"
+    private const val PINNED_CLIPS_JSON_KEY = "pinnedClips"
     private const val PER_APP_LANG_KEY = "typegenius_per_app_lang_v1"
     private const val SNIPPETS_JSON_KEY = "pinnedSnippets"
     private const val MAX_CLIPBOARD_ITEMS = 20
@@ -66,11 +72,16 @@ object ImePrefs {
                 language = json.optString("language", "en"),
                 bnInputMode = json.optString("bnInputMode", "phonetic")
                     .takeIf { it == "phonetic" || it == "native" } ?: "phonetic",
+                hiInputMode = json.optString("hiInputMode", "phonetic")
+                    .takeIf { it == "phonetic" || it == "native" } ?: "phonetic",
                 oneHandedMode = json.optString("oneHandedMode", "OFF"),
                 keyPreview = json.optBoolean("keyPreview", true),
                 autoCap = json.optBoolean("autoCap", true),
                 doubleSpacePeriod = json.optBoolean("doubleSpacePeriod", true),
                 glideTyping = json.optBoolean("glideTyping", true),
+                amoledDark = json.optBoolean("amoledDark", false),
+                keyBorders = json.optBoolean("keyBorders", false),
+                hapticStrengthMs = json.optInt("hapticStrengthMs", 18).coerceIn(10, 40),
                 themeMode = json.optString("themeMode", "system"),
                 accentColor = json.optLong("accentColorValue", 0xFF8B5CF6L),
                 heightFactor = json.optDouble("keyboardHeightFactor", 1.0).toFloat(),
@@ -113,6 +124,81 @@ object ImePrefs {
         updateJson(context) { it.put("language", code) }
     }
 
+    fun saveHiInputMode(context: Context, mode: String) {
+        val safe = if (mode == "native") "native" else "phonetic"
+        updateJson(context) { it.put("hiInputMode", safe) }
+    }
+
+    fun saveIntSetting(context: Context, key: String, value: Int) {
+        updateJson(context) { it.put(key, value) }
+    }
+
+    fun savePinnedClips(context: Context, items: List<String>) {
+        val trimmed = items.filter { it.isNotBlank() }.distinct().take(MAX_CLIPBOARD_ITEMS)
+        updateJson(context) { json ->
+            val arr = JSONArray()
+            trimmed.forEach { arr.put(it) }
+            json.put(PINNED_CLIPS_JSON_KEY, arr)
+        }
+    }
+
+    fun loadPinnedClips(context: Context): MutableList<String> {
+        val out = mutableListOf<String>()
+        val raw = try {
+            prefs(context).getString(KEY, null)
+        } catch (_: ClassCastException) {
+            null
+        } ?: return out
+        return try {
+            val arr = JSONObject(raw).optJSONArray(PINNED_CLIPS_JSON_KEY) ?: return out
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i, "")
+                if (item.isNotBlank() && item !in out) out.add(item)
+            }
+            out
+        } catch (_: Exception) {
+            out
+        }
+    }
+
+    fun saveMacros(context: Context, serialized: String) {
+        prefs(context).edit().putString(MACROS_KEY, serialized).apply()
+        // Mirror into settings_json.macros so Flutter Settings UI stays in live sync.
+        val parsed = TypingExperienceEngine.restoreMacros(serialized)
+        updateJson(context) { json ->
+            val arr = JSONArray()
+            parsed.forEach { m ->
+                arr.put(JSONObject().put("trigger", m.trigger).put("expansion", m.expansion))
+            }
+            json.put(MACROS_JSON_KEY, arr)
+        }
+    }
+
+    fun loadMacrosSynced(context: Context): MutableList<TextMacro> {
+        val raw = try {
+            prefs(context).getString(KEY, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONObject(raw).optJSONArray(MACROS_JSON_KEY)
+                if (arr != null) {
+                    val out = mutableListOf<TextMacro>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val t = obj.optString("trigger", "").trim()
+                        val e = obj.optString("expansion", "").trim()
+                        if (t.isNotEmpty() && e.isNotEmpty()) out.add(TextMacro(t, e))
+                    }
+                    return out
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return TypingExperienceEngine.restoreMacros(loadMacros(context))
+    }
+
     fun saveBnInputMode(context: Context, mode: String) {
         val safe = if (mode == "native") "native" else "phonetic"
         updateJson(context) { it.put("bnInputMode", safe) }
@@ -130,10 +216,6 @@ object ImePrefs {
         prefs(context).getString(MACROS_KEY, "") ?: ""
     } catch (_: ClassCastException) {
         ""
-    }
-
-    fun saveMacros(context: Context, serialized: String) {
-        prefs(context).edit().putString(MACROS_KEY, serialized).apply()
     }
 
     fun loadPerAppLangs(context: Context): String = try {

@@ -29,8 +29,20 @@ object Transliteration {
     fun candidates(word: String, language: String): List<String> {
         if (word.isEmpty()) return emptyList()
         if (language == "hi") {
-            val primary = convert(word, "hi")
-            return listOf(primary, word).distinct()
+            val out = mutableListOf<String>()
+            fun add(s: String) { if (s.isNotBlank() && s !in out) out.add(s) }
+            add(convert(word, "hi"))
+            val low = word.lowercase()
+            if (out.size < 3 && low.length >= 2) {
+                for ((roman, dev) in hindiWords) {
+                    if (roman.startsWith(low) && roman != low) {
+                        add(dev)
+                        if (out.size >= 3) break
+                    }
+                }
+            }
+            if (out.size < 3) add(word)
+            return out.take(3)
         }
         if (language != "bn") return listOf(word)
 
@@ -897,6 +909,21 @@ object Transliteration {
         "aaya" to "आया", "aayi" to "आई", "gaya" to "गया", "gayi" to "गई",
         "karunga" to "करूँगा", "karenge" to "करेंगे", "sakte" to "सकते",
         "ek" to "एक", "do" to "दो", "teen" to "तीन", "chaar" to "चार",
+        "paanch" to "पाँच", "bharat" to "भारत", "india" to "भारत", "hindi" to "हिन्दी",
+        "namaste" to "नमस्ते", "samay" to "समय", "samasya" to "समस्या", "zaroor" to "ज़रूर",
+        "madad" to "मदद", "pyaar" to "प्यार", "pyar" to "प्यार", "khush" to "खुश",
+        "khushi" to "खुशी", "chai" to "चाय", "coffee" to "कॉफ़ी", "badhiya" to "बढ़िया",
+        "sundar" to "सुंदर", "duniya" to "दुनिया", "naam" to "नाम",
+        "baat" to "बात", "sahi" to "सही", "galat" to "गलत", "sab" to "सब",
+        "sabhi" to "सभी", "log" to "लोग", "shehar" to "शहर", "gaon" to "गाँव",
+        "parivaar" to "परिवार", "behen" to "बहन", "dada" to "दादा", "didi" to "दीदी",
+        "parso" to "परसों", "hafta" to "हफ़्ता", "mahina" to "महीना",
+        "saal" to "साल", "samachar" to "समाचार", "video" to "वीडियो", "photo" to "फ़ोटो",
+        "mobile" to "मोबाइल", "phone" to "फ़ोन", "message" to "मैसेज", "internet" to "इंटरनेट",
+        "bhejo" to "भेजो", "bheja" to "भेजा", "dekho" to "देखो", "suno" to "सुनो",
+        "bolo" to "बोलो", "batao" to "बताओ", "chalo" to "चलो", "ruko" to "रुको",
+        "aao" to "आओ", "jao" to "जाओ", "karo" to "करो", "milega" to "मिलेगा",
+        "milte" to "मिलते", "shuru" to "शुरू", "khatam" to "खत्म", "taiyar" to "तैयार",
     )
 }
 

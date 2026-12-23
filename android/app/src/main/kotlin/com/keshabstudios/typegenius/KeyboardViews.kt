@@ -82,6 +82,8 @@ class KeyCapView(
     private var longPressTriggered = false
     private var altPopup: PopupWindow? = null
     private var previewPopup: PopupWindow? = null
+    private var previewView: KeyPreviewBubbleView? = null
+    private val dismissPreviewRunnable = Runnable { fadeOutAndDismissPreview() }
     private var altItems: List<TextView> = emptyList()
     private var selectedAltIndex = -1
     private var downRawX = 0f
@@ -133,8 +135,9 @@ class KeyCapView(
                 Triple(palette.enterKeyBg, palette.enterKeyPressedBg, palette.specialKeyShadow)
         }
 
-        normalBg = KeyboardTheme.keyCapDrawable(baseFill, shadowCol, cornerPx, shadowHeightPx)
-        pressedBg = KeyboardTheme.keyCapDrawable(pressFill, shadowCol, cornerPx, shadowHeightPx)
+        val borderW = if (palette.keyBorderColor != 0 && spec.style != KeyStyle.ENTER) max(1, (0.9f * density).roundToInt()) else 0
+        normalBg = KeyboardTheme.keyCapDrawable(baseFill, shadowCol, cornerPx, shadowHeightPx, palette.keyBorderColor, borderW)
+        pressedBg = KeyboardTheme.keyCapDrawable(pressFill, shadowCol, cornerPx, shadowHeightPx, palette.keyBorderColor, borderW)
 
         val fgColor = when (spec.style) {
             KeyStyle.ENTER -> palette.enterIconColor
@@ -227,6 +230,7 @@ class KeyCapView(
                     (spec.style == KeyStyle.LETTER || spec.style == KeyStyle.NUMBER) &&
                     spec.label.isNotEmpty()
                 ) {
+                    handler.removeCallbacks(dismissPreviewRunnable)
                     showPreviewPopup()
                 }
 
@@ -294,7 +298,6 @@ class KeyCapView(
             }
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
-                dismissPreviewPopup()
                 val wasAlt = altPopup != null
                 val chosenAlt = if (wasAlt && selectedAltIndex in spec.alternates.indices) {
                     spec.alternates[selectedAltIndex]
@@ -303,6 +306,11 @@ class KeyCapView(
                 }
                 dismissAlternatePopup()
                 resetVisualState()
+                if (wasAlt || swipeDeleteActive || cursorDragActive) {
+                    dismissPreviewPopup()
+                } else {
+                    schedulePreviewDismiss()
+                }
                 when {
                     swipeDeleteActive -> {
                         swipeDeleteActive = false
@@ -353,54 +361,117 @@ class KeyCapView(
 
     override fun onDetachedFromWindow() {
         handler.removeCallbacks(longPressRunnable)
+        handler.removeCallbacks(dismissPreviewRunnable)
         dismissPreviewPopup()
         dismissAlternatePopup()
         super.onDetachedFromWindow()
     }
 
+    private fun formatPreviewGlyph(raw: String): String {
+        if (raw.length == 1) {
+            val code = raw[0].code
+            // Render Bengali combining vowel signs / marks clearly with a dotted-circle base.
+            if (code in BENGALI_DEPENDENT_MARKS) return "\u25CC$raw"
+        }
+        return raw
+    }
+
     private fun showPreviewPopup() {
         if (!isAttachedToWindow || width <= 0 || height <= 0) return
+        handler.removeCallbacks(dismissPreviewRunnable)
         dismissPreviewPopup()
-        val bubbleW = max((46 * density).roundToInt(), (width * 1.25f).roundToInt())
-        val bubbleH = max((52 * density).roundToInt(), (height * 1.08f).roundToInt())
-        val tv = TextView(context).apply {
-            text = spec.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setTextColor(palette.mainText)
-            background = KeyboardTheme.roundedRect(
-                palette.popupBg,
-                10 * density,
-                palette.popupStroke,
-                max(1, (0.75f * density).roundToInt()),
-            )
-            elevation = 8 * density
-        }
-        val popup = PopupWindow(tv, bubbleW, bubbleH, false).apply {
-            isOutsideTouchable = false
-            isTouchable = false
-        }
-        previewPopup = popup
+
         val loc = IntArray(2)
         getLocationOnScreen(loc)
-        val desiredX = loc[0] + width / 2 - bubbleW / 2
-        val maxX = resources.displayMetrics.widthPixels - bubbleW - (4 * density).roundToInt()
-        val xOff = desiredX.coerceIn((4 * density).roundToInt(), maxX.coerceAtLeast((4 * density).roundToInt()))
-        val yOff = (loc[1] - bubbleH - (4 * density).roundToInt()).coerceAtLeast(0)
+        val screenW = resources.displayMetrics.widthPixels
+        val edgeThreshold = (18f * density)
+        val anchor = when {
+            loc[0] <= edgeThreshold -> BubbleAnchor.LEFT
+            (screenW - (loc[0] + width)) <= edgeThreshold -> BubbleAnchor.RIGHT
+            else -> BubbleAnchor.CENTER
+        }
+
+        val bubble = KeyPreviewBubbleView(
+            context = context,
+            label = formatPreviewGlyph(spec.label),
+            cornerHint = spec.hint,
+            keyWidthPx = width,
+            keyHeightPx = height,
+            keyCornerRadiusPx = cornerPx,
+            density = density,
+            palette = palette,
+            anchor = anchor,
+        )
+        previewView = bubble
+
+        val popup = PopupWindow(bubble, bubble.totalWidthPx, bubble.totalHeightPx, false).apply {
+            isOutsideTouchable = false
+            isTouchable = false
+            isClippingEnabled = false
+        }
+        previewPopup = popup
+
+        // Align the connected stem directly over the pressed keycap on screen.
+        val xOff = loc[0] - bubble.stemLeftPx.roundToInt()
+        val yOff = (loc[1] - bubble.stemTopPx.roundToInt()).coerceAtLeast(-(bubble.padTopPx.roundToInt()))
+
+        bubble.pivotX = bubble.stemLeftPx + width / 2f
+        bubble.pivotY = bubble.stemTopPx + height * 0.5f
+        bubble.scaleX = 0.90f
+        bubble.scaleY = 0.88f
+        bubble.alpha = 0.72f
+
         try {
             popup.showAtLocation(this, Gravity.TOP or Gravity.START, xOff, yOff)
+            bubble.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(48L)
+                .start()
         } catch (_: Exception) {
             dismissPreviewPopup()
         }
     }
 
+    private fun schedulePreviewDismiss() {
+        handler.removeCallbacks(dismissPreviewRunnable)
+        if (previewPopup != null) {
+            handler.postDelayed(dismissPreviewRunnable, 68L)
+        }
+    }
+
+    private fun fadeOutAndDismissPreview() {
+        val view = previewView ?: run {
+            dismissPreviewPopup()
+            return
+        }
+        view.animate().cancel()
+        view.animate()
+            .alpha(0f)
+            .scaleY(0.95f)
+            .setDuration(55L)
+            .withEndAction { dismissPreviewPopup() }
+            .start()
+    }
+
     private fun dismissPreviewPopup() {
+        handler.removeCallbacks(dismissPreviewRunnable)
+        previewView?.animate()?.cancel()
         try {
             previewPopup?.dismiss()
         } catch (_: Exception) {
         }
         previewPopup = null
+        previewView = null
+    }
+
+    companion object {
+        private val BENGALI_DEPENDENT_MARKS = setOf(
+            0x0981, 0x0982, 0x0983, // chandrabindu, anusvara, visarga
+            0x09BE, 0x09BF, 0x09C0, 0x09C1, 0x09C2, 0x09C3, // aa, i, ii, u, uu, rri
+            0x09C7, 0x09C8, 0x09CB, 0x09CC, 0x09CD, // e, ai, o, au, hasanta
+        )
     }
 
     private fun resetVisualState() {
@@ -733,5 +804,173 @@ class GlideKeyboardContainer(
             }
         }
         return true
+    }
+}
+
+internal enum class BubbleAnchor { LEFT, CENTER, RIGHT }
+
+/**
+ * Gboard-style connected teardrop / lollipop key-press preview bubble.
+ *
+ * Uses cubic Bezier concave waist curves joining the oversized upper balloon head
+ * flush onto the pressed keycap stem so the thumb never hides the glyph.
+ * Supports LEFT / CENTER / RIGHT edge anchoring so outer keys (`q`, `p`, `া`, `ক`)
+ * never clip against the screen border.
+ */
+@SuppressLint("ViewConstructor")
+internal class KeyPreviewBubbleView(
+    context: Context,
+    private val label: String,
+    private val cornerHint: String,
+    keyWidthPx: Int,
+    keyHeightPx: Int,
+    private val keyCornerRadiusPx: Float,
+    private val density: Float,
+    private val palette: KeyboardPalette,
+    private val anchor: BubbleAnchor,
+) : View(context) {
+
+    private val padX = 12f * density
+    val padTopPx = 10f * density
+    private val padBottom = 10f * density
+
+    private val headW = max(56f * density, keyWidthPx * 1.58f)
+    private val headH = max(54f * density, keyHeightPx * 1.10f)
+    private val neckH = 18f * density
+    private val stemW = keyWidthPx.toFloat()
+    private val stemH = keyHeightPx.toFloat()
+    private val headR = minOf(headW, headH) * 0.47f
+    private val stemR = keyCornerRadiusPx.coerceAtMost(stemW * 0.28f)
+
+    val totalWidthPx: Int = (headW + 2f * padX).roundToInt()
+    val totalHeightPx: Int = (headH + neckH + stemH + padTopPx + padBottom).roundToInt()
+
+    private val headLeft: Float = padX
+    private val headRight: Float = padX + headW
+    private val headTop: Float = padTopPx
+    private val headBottom: Float = padTopPx + headH
+
+    val stemLeftPx: Float = when (anchor) {
+        BubbleAnchor.LEFT -> padX
+        BubbleAnchor.RIGHT -> totalWidthPx - padX - stemW
+        BubbleAnchor.CENTER -> (totalWidthPx - stemW) / 2f
+    }
+    private val stemRight: Float = stemLeftPx + stemW
+    val stemTopPx: Float = headBottom + neckH
+    private val stemBottom: Float = stemTopPx + stemH
+
+    private val bubblePath = Path()
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = palette.popupBg
+        setShadowLayer(
+            if (palette.isDark) 7f * density else 6f * density,
+            0f,
+            2.5f * density,
+            if (palette.isDark) 0x66000000 else 0x2E000000,
+        )
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = max(1f, 0.5f * density)
+        color = KeyboardTheme.withAlpha(0xFF202124.toInt(), 0x16)
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        color = palette.mainText
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            if (label.length <= 1 || label.startsWith("\u25CC")) 32f else 24f,
+            resources.displayMetrics,
+        )
+    }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        color = KeyboardTheme.withAlpha(palette.secondaryText, 0xB8)
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            10.5f,
+            resources.displayMetrics,
+        )
+    }
+
+    init {
+        // Software layer ensures smooth drop shadow along the concave Bezier silhouette on all APIs.
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        buildSilhouettePath()
+    }
+
+    private fun buildSilhouettePath() {
+        val p = bubblePath
+        p.reset()
+
+        val topLeftR = headR
+        val topRightR = headR
+
+        // Start right after top-left rounded corner, walk clockwise.
+        p.moveTo(headLeft + topLeftR, headTop)
+        p.lineTo(headRight - topRightR, headTop)
+        // Top-right corner
+        p.quadTo(headRight, headTop, headRight, headTop + topRightR)
+
+        // Right edge down to neck -> stem
+        if (anchor == BubbleAnchor.RIGHT) {
+            p.lineTo(stemRight, stemBottom - stemR)
+        } else {
+            val curveEndY = headBottom - headR * 0.24f
+            p.lineTo(headRight, curveEndY)
+            p.cubicTo(
+                headRight, headBottom + neckH * 0.52f,
+                stemRight, headBottom + neckH * 0.36f,
+                stemRight, stemTopPx + 2f * density,
+            )
+            p.lineTo(stemRight, stemBottom - stemR)
+        }
+
+        // Bottom-right stem corner
+        p.quadTo(stemRight, stemBottom, stemRight - stemR, stemBottom)
+        // Bottom edge across stem
+        p.lineTo(stemLeftPx + stemR, stemBottom)
+        // Bottom-left stem corner
+        p.quadTo(stemLeftPx, stemBottom, stemLeftPx, stemBottom - stemR)
+
+        // Left edge up to head
+        if (anchor == BubbleAnchor.LEFT) {
+            p.lineTo(headLeft, headTop + topLeftR)
+        } else {
+            val curveStartY = headBottom - headR * 0.24f
+            p.lineTo(stemLeftPx, stemTopPx + 2f * density)
+            p.cubicTo(
+                stemLeftPx, headBottom + neckH * 0.36f,
+                headLeft, headBottom + neckH * 0.52f,
+                headLeft, curveStartY,
+            )
+            p.lineTo(headLeft, headTop + topLeftR)
+        }
+
+        // Top-left corner
+        p.quadTo(headLeft, headTop, headLeft + topLeftR, headTop)
+        p.close()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawPath(bubblePath, fillPaint)
+        if (!palette.isDark) {
+            canvas.drawPath(bubblePath, strokePaint)
+        }
+
+        val cx = (headLeft + headRight) / 2f
+        val cy = (headTop + headBottom) / 2f + 1.5f * density
+        val fm = textPaint.fontMetrics
+        val baseline = cy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(label, cx, baseline, textPaint)
+
+        if (cornerHint.isNotEmpty()) {
+            val hPadX = headRight - 13.5f * density
+            val hPadY = headTop + 10f * density - hintPaint.fontMetrics.ascent * 0.72f
+            canvas.drawText(cornerHint, hPadX, hPadY, hintPaint)
+        }
     }
 }

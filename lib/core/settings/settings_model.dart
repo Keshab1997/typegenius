@@ -26,6 +26,25 @@ enum AppLanguage {
       AppLanguage.values[(index + 1) % AppLanguage.values.length];
 }
 
+/// Custom text-expander shortcut synced with the native Kotlin IME.
+@immutable
+class TextMacroEntry {
+  const TextMacroEntry({required this.trigger, required this.expansion});
+
+  final String trigger;
+  final String expansion;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'trigger': trigger,
+    'expansion': expansion,
+  };
+
+  factory TextMacroEntry.fromJson(Map<String, dynamic> json) => TextMacroEntry(
+    trigger: (json['trigger'] as String? ?? '').trim(),
+    expansion: (json['expansion'] as String? ?? '').trim(),
+  );
+}
+
 /// All user-facing preferences. Serialised as one JSON string under the
 /// `settings_json` key so the native Kotlin IME can read the exact same
 /// file (`FlutterSharedPreferences.xml`, key `flutter.settings_json`).
@@ -33,6 +52,16 @@ enum AppLanguage {
 class SettingsModel {
   const SettingsModel({
     this.language = AppLanguage.english,
+    this.bnInputMode = 'phonetic',
+    this.hiInputMode = 'phonetic',
+    this.oneHandedMode = 'OFF',
+    this.keyPreview = true,
+    this.autoCap = true,
+    this.doubleSpacePeriod = true,
+    this.glideTyping = true,
+    this.amoledDark = false,
+    this.keyBorders = false,
+    this.hapticStrengthMs = 18,
     this.themeMode = ThemeMode.system,
     this.accentColorValue = 0xFF8B5CF6,
     this.keyboardHeightFactor = 1.0,
@@ -56,9 +85,21 @@ class SettingsModel {
     this.aiUsageCount = 0,
     this.lastAiModel = '',
     this.clipboardHistory = const <String>[],
+    this.pinnedClips = const <String>[],
+    this.macros = const <TextMacroEntry>[],
   });
 
   final AppLanguage language;
+  final String bnInputMode; // 'phonetic' or 'native'
+  final String hiInputMode; // 'phonetic' or 'native'
+  final String oneHandedMode; // 'OFF', 'LEFT', 'RIGHT'
+  final bool keyPreview;
+  final bool autoCap;
+  final bool doubleSpacePeriod;
+  final bool glideTyping;
+  final bool amoledDark;
+  final bool keyBorders;
+  final int hapticStrengthMs;
   final ThemeMode themeMode;
   final int accentColorValue;
   final double keyboardHeightFactor;
@@ -80,6 +121,8 @@ class SettingsModel {
   final int aiUsageCount;
   final String lastAiModel;
   final List<String> clipboardHistory;
+  final List<String> pinnedClips;
+  final List<TextMacroEntry> macros;
 
   /// Build-time token wins over any stored value so rotating the CI
   /// secret takes effect with the next build; URL/App ID fall back to
@@ -114,6 +157,16 @@ class SettingsModel {
 
   SettingsModel copyWith({
     AppLanguage? language,
+    String? bnInputMode,
+    String? hiInputMode,
+    String? oneHandedMode,
+    bool? keyPreview,
+    bool? autoCap,
+    bool? doubleSpacePeriod,
+    bool? glideTyping,
+    bool? amoledDark,
+    bool? keyBorders,
+    int? hapticStrengthMs,
     ThemeMode? themeMode,
     int? accentColorValue,
     double? keyboardHeightFactor,
@@ -133,9 +186,21 @@ class SettingsModel {
     int? aiUsageCount,
     String? lastAiModel,
     List<String>? clipboardHistory,
+    List<String>? pinnedClips,
+    List<TextMacroEntry>? macros,
   }) {
     return SettingsModel(
       language: language ?? this.language,
+      bnInputMode: bnInputMode ?? this.bnInputMode,
+      hiInputMode: hiInputMode ?? this.hiInputMode,
+      oneHandedMode: oneHandedMode ?? this.oneHandedMode,
+      keyPreview: keyPreview ?? this.keyPreview,
+      autoCap: autoCap ?? this.autoCap,
+      doubleSpacePeriod: doubleSpacePeriod ?? this.doubleSpacePeriod,
+      glideTyping: glideTyping ?? this.glideTyping,
+      amoledDark: amoledDark ?? this.amoledDark,
+      keyBorders: keyBorders ?? this.keyBorders,
+      hapticStrengthMs: hapticStrengthMs ?? this.hapticStrengthMs,
       themeMode: themeMode ?? this.themeMode,
       accentColorValue: accentColorValue ?? this.accentColorValue,
       keyboardHeightFactor: keyboardHeightFactor ?? this.keyboardHeightFactor,
@@ -156,11 +221,23 @@ class SettingsModel {
       aiUsageCount: aiUsageCount ?? this.aiUsageCount,
       lastAiModel: lastAiModel ?? this.lastAiModel,
       clipboardHistory: clipboardHistory ?? this.clipboardHistory,
+      pinnedClips: pinnedClips ?? this.pinnedClips,
+      macros: macros ?? this.macros,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'language': language.code,
+    'bnInputMode': bnInputMode,
+    'hiInputMode': hiInputMode,
+    'oneHandedMode': oneHandedMode,
+    'keyPreview': keyPreview,
+    'autoCap': autoCap,
+    'doubleSpacePeriod': doubleSpacePeriod,
+    'glideTyping': glideTyping,
+    'amoledDark': amoledDark,
+    'keyBorders': keyBorders,
+    'hapticStrengthMs': hapticStrengthMs,
     'themeMode': themeMode.name,
     'accentColorValue': accentColorValue,
     'keyboardHeightFactor': keyboardHeightFactor,
@@ -180,6 +257,8 @@ class SettingsModel {
     'aiUsageCount': aiUsageCount,
     'lastAiModel': lastAiModel,
     'clipboardHistory': clipboardHistory,
+    'pinnedClips': pinnedClips,
+    'macros': macros.map((e) => e.toJson()).toList(),
   };
 
   factory SettingsModel.fromJson(Map<String, dynamic> json) {
@@ -188,8 +267,39 @@ class SettingsModel {
       if (value.name == json['themeMode']) mode = value;
     }
     final rawHistory = json['clipboardHistory'];
+    final rawPinned = json['pinnedClips'];
+    final rawMacros = json['macros'];
+    final parsedMacros = <TextMacroEntry>[];
+    if (rawMacros is List) {
+      for (final item in rawMacros) {
+        if (item is Map) {
+          final entry = TextMacroEntry.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (entry.trigger.isNotEmpty && entry.expansion.isNotEmpty) {
+            parsedMacros.add(entry);
+          }
+        }
+      }
+    }
+    final rawBnMode = json['bnInputMode'] as String?;
+    final rawHiMode = json['hiInputMode'] as String?;
+    final rawOneHand = json['oneHandedMode'] as String?;
     return SettingsModel(
       language: AppLanguage.fromCode(json['language'] as String?),
+      bnInputMode: rawBnMode == 'native' ? 'native' : 'phonetic',
+      hiInputMode: rawHiMode == 'native' ? 'native' : 'phonetic',
+      oneHandedMode: (rawOneHand == 'LEFT' || rawOneHand == 'RIGHT')
+          ? rawOneHand!
+          : 'OFF',
+      keyPreview: json['keyPreview'] as bool? ?? true,
+      autoCap: json['autoCap'] as bool? ?? true,
+      doubleSpacePeriod: json['doubleSpacePeriod'] as bool? ?? true,
+      glideTyping: json['glideTyping'] as bool? ?? true,
+      amoledDark: json['amoledDark'] as bool? ?? false,
+      keyBorders: json['keyBorders'] as bool? ?? false,
+      hapticStrengthMs: ((json['hapticStrengthMs'] as num?)?.toInt() ?? 18)
+          .clamp(10, 40),
       themeMode: mode,
       accentColorValue:
           (json['accentColorValue'] as num?)?.toInt() ?? 0xFF8B5CF6,
@@ -213,6 +323,10 @@ class SettingsModel {
       clipboardHistory: rawHistory is List
           ? rawHistory.map((e) => e.toString()).toList()
           : const <String>[],
+      pinnedClips: rawPinned is List
+          ? rawPinned.map((e) => e.toString()).toList()
+          : const <String>[],
+      macros: parsedMacros,
     );
   }
 }

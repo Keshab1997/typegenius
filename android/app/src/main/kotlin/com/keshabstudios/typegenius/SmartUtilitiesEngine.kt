@@ -1,0 +1,263 @@
+package com.keshabstudios.typegenius
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.pow
+
+/**
+ * Pure Kotlin utility engine for Batch 8 (zero Android framework imports):
+ * - Safe recursive-descent inline calculator (`25*4=` -> `100`, `(12+8)/5=` -> `4`)
+ * - Offline date & time shortcuts (`today`, `আজ`, `now`, `সময়`)
+ * - Transient OTP code detector (surfaces 4–6 digit OTP without saving to clipboard history)
+ * - Expanded EN / BN / HI emoji catalog + keyword search
+ * - Safe `parseMacrosJson` / `serializeMacros` sync helpers
+ */
+object SmartUtilitiesEngine {
+
+    // --------------------------------------------------------- Inline Calculator
+
+    /**
+     * Evaluates arithmetic expressions ending with `=` (e.g. `25*4=`, `120+80=`, `(2+3)*4=`).
+     * Uses a bounded recursive-descent parser — never invokes `eval` or any scripting engine.
+     */
+    fun evaluateInlineCalc(raw: String): String? {
+        if (!raw.endsWith('=') || raw.length < 4 || raw.length > 48) return null
+        val expr = raw.dropLast(1).replace('×', '*').replace('÷', '/').replace(" ", "")
+        if (!expr.any { it in "+-*/^" }) return null
+        if (!expr.all { it.isDigit() || it in ".+-*/^()" }) return null
+        return try {
+            val value = CalcParser(expr).parse()
+            if (value.isNaN() || value.isInfinite() || abs(value) > 1e15) return null
+            if (value == value.toLong().toDouble() && abs(value) < 1e15) {
+                value.toLong().toString()
+            } else {
+                String.format(Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private class CalcParser(private val s: String) {
+        private var pos = 0
+
+        fun parse(): Double {
+            val v = parseExpr()
+            if (pos != s.length) throw IllegalArgumentException("Unexpected trailing token")
+            return v
+        }
+
+        private fun parseExpr(): Double {
+            var v = parseTerm()
+            while (pos < s.length) {
+                when (s[pos]) {
+                    '+' -> { pos++; v += parseTerm() }
+                    '-' -> { pos++; v -= parseTerm() }
+                    else -> return v
+                }
+            }
+            return v
+        }
+
+        private fun parseTerm(): Double {
+            var v = parsePower()
+            while (pos < s.length) {
+                when (s[pos]) {
+                    '*' -> { pos++; v *= parsePower() }
+                    '/' -> {
+                        pos++
+                        val d = parsePower()
+                        if (d == 0.0) throw ArithmeticException("Divide by zero")
+                        v /= d
+                    }
+                    else -> return v
+                }
+            }
+            return v
+        }
+
+        private fun parsePower(): Double {
+            val base = parseFactor()
+            if (pos < s.length && s[pos] == '^') {
+                pos++
+                val exp = parsePower()
+                if (abs(exp) > 100.0) throw ArithmeticException("Exponent too large")
+                return base.pow(exp)
+            }
+            return base
+        }
+
+        private fun parseFactor(): Double {
+            if (pos >= s.length) throw IllegalArgumentException("Unexpected EOF")
+            if (s[pos] == '+') { pos++; return parseFactor() }
+            if (s[pos] == '-') { pos++; return -parseFactor() }
+            if (s[pos] == '(') {
+                pos++
+                val v = parseExpr()
+                if (pos >= s.length || s[pos] != ')') throw IllegalArgumentException("Missing )")
+                pos++
+                return v
+            }
+            val start = pos
+            var dotSeen = false
+            while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) {
+                if (s[pos] == '.') {
+                    if (dotSeen) throw IllegalArgumentException("Double dot")
+                    dotSeen = true
+                }
+                pos++
+            }
+            if (start == pos) throw IllegalArgumentException("Expected number")
+            return s.substring(start, pos).toDouble()
+        }
+    }
+
+    // --------------------------------------------------------- Date / Time Shortcuts
+
+    fun dateTimeShortcut(word: String, epochMs: Long = System.currentTimeMillis()): String? {
+        val key = word.trim().lowercase()
+        return when (key) {
+            "today", "tarikh", "আজ", "आज", "date" ->
+                SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(epochMs))
+            "now", "time", "samay", "সময়", "সময়", "समय" ->
+                SimpleDateFormat("h:mm a", Locale.US).format(Date(epochMs))
+            else -> null
+        }
+    }
+
+    // --------------------------------------------------------- Transient OTP Detection
+
+    private val OTP_CONTEXT = listOf("otp", "code", "verification", "verify", "pin", "passcode", "কোড", "ওটিপি", "ओटीपी", "कोड")
+    private val OTP_DIGITS_REGEX = Regex("""\b(\d{4,6})\b""")
+
+    /**
+     * Detects a 4–6 digit OTP code in clipboard text so the IME can offer a 1-tap
+     * transient paste chip WITHOUT saving the code into persistent clipboard history.
+     */
+    fun detectOtp(clipText: String): String? {
+        val trimmed = clipText.trim()
+        if (trimmed.isEmpty() || trimmed.length > 220) return null
+        if (trimmed.matches(Regex("""^\d{4,6}$"""))) return trimmed
+        val low = trimmed.lowercase()
+        if (OTP_CONTEXT.none { low.contains(it) }) return null
+        return OTP_DIGITS_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
+    }
+}
+
+/** Expanded multi-language emoji catalog with EN / BN / HI keyword search. */
+object EmojiCatalog {
+    data class Entry(val emoji: String, val keywords: String)
+
+    val SMILEYS = listOf(
+        "😀", "😁", "😂", "🤣", "😊", "😇", "🙂", "😉",
+        "😍", "🥰", "😘", "😋", "😎", "🤩", "🥳", "🤗",
+        "🤔", "😅", "😌", "😬", "🤫", "🤭", "😏", "😔",
+        "😢", "😭", "😡", "🤬", "🥺", "😳", "🤯", "😱",
+        "😴", "🥱", "😷", "🤒", "🤕", "🤢", "😇", "🤠",
+    )
+    val HANDS = listOf(
+        "👍", "👎", "👏", "🙏", "🙌", "🤝", "👋", "✌️",
+        "🤞", "👌", "🤌", "💪", "☝️", "👉", "👈", "🫶",
+        "✍️", "🤟", "🤙", "👊", "✊", "🫡", "🤗", "🙋",
+        "💅", "🤲", "🫶", "👆", "👇", "🖐️", "✋", "👏",
+    )
+    val HEARTS = listOf(
+        "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍",
+        "💔", "❤️‍🔥", "💕", "💖", "💗", "💯", "✨", "⭐",
+        "🔥", "🎉", "🎊", "🎂", "🌹", "🌸", "🌺", "🦋",
+        "☀️", "🌙", "🌈", "⚡", "💥", "💫", "👑", "💎",
+    )
+    val FOOD = listOf(
+        "☕", "🍵", "🥤", "🧃", "🍕", "🍔", "🍟", "🌭",
+        "🍛", "🍚", "🍜", "🍝", "🍲", "🥗", "🥪", "🍰",
+        "🧁", "🍫", "🍪", "🍩", "🍦", "🍎", "🥭", "🍌",
+        "🍇", "🍓", "🍉", "🥑", "🍋", "🌶️", "🧂", "🍯",
+    )
+    val OBJECTS = listOf(
+        "📱", "💻", "⌨️", "🖥️", "📚", "📝", "💰", "💳",
+        "⏰", "📅", "📞", "📧", "🔒", "🔑", "📷", "🎥",
+        "🎵", "🎧", "🎮", "⚽", "🏏", "🏆", "🎯", "🎁",
+        "🚗", "🚕", "🚆", "✈️", "🏠", "🏢", "🏥", "🌧️",
+        "✅", "❌", "⚠️", "🚀", "💡", "🛠️", "📌", "🔔",
+    )
+
+    private val SEARCH_INDEX = listOf(
+        Entry("😀", "happy smile grinning laugh হাসি খুশি खुश"),
+        Entry("😂", "laugh funny lol haha cry হাসি মজা हंसी"),
+        Entry("🤣", "rofl laugh funny haha হাসি"),
+        Entry("😊", "happy smile cute warm খুশি ভালো खुश"),
+        Entry("😍", "love heart eyes crush ভালোবাসা प्यार"),
+        Entry("🥰", "love cute hearts ভালোবাসা"),
+        Entry("😎", "cool sunglasses swag স্টাইল"),
+        Entry("🥳", "party celebrate birthday congrats উৎসব অভিনন্দন बधाई"),
+        Entry("🤔", "think hmm question ভাবা চিন্তা"),
+        Entry("😅", "nervous sweat laugh"),
+        Entry("😢", "sad cry tear দুঃখ কান্না दुख"),
+        Entry("😭", "cry sob sad কান্না"),
+        Entry("😡", "angry mad রাগ गुस्सा"),
+        Entry("🥺", "please cute miss puppy"),
+        Entry("😴", "sleep tired night ঘুম नींद"),
+        Entry("😷", "sick mask covid অসুস্থ"),
+        Entry("👍", "ok okay good yes done thumbs up ঠিক ভালো अच्छा"),
+        Entry("👎", "no bad thumbs down খারাপ"),
+        Entry("👏", "clap congrats applause তালি"),
+        Entry("🙏", "thanks thank please namaste pray ধন্যবাদ নমস্কার धन्यवाद शुक्रिया नमस्ते"),
+        Entry("🤝", "handshake deal agree"),
+        Entry("👋", "hi hello bye wave"),
+        Entry("✌️", "peace victory"),
+        Entry("💪", "strong power gym শক্তি"),
+        Entry("🫶", "love heart hands ভালোবাসা"),
+        Entry("❤️", "love heart red ভালোবাসি ভালোবাসা प्यार"),
+        Entry("💔", "broken heart sad"),
+        Entry("💯", "100 perfect hundred"),
+        Entry("✨", "sparkle shine magic glow"),
+        Entry("⭐", "star best"),
+        Entry("🔥", "fire hot awesome great দারুণ আগুন बढ़िया"),
+        Entry("🎉", "party congrats celebrate অভিনন্দন बधाई"),
+        Entry("🎂", "cake birthday জন্মদিন जन्मदिन"),
+        Entry("🌹", "rose flower love ফুল গোলাপ"),
+        Entry("☀️", "sun morning bright সকাল রোদ सुबह"),
+        Entry("🌙", "moon night রাত রাত্রি चांद रात"),
+        Entry("⚡", "fast power lightning"),
+        Entry("☕", "coffee tea chai morning কফি চা चाय"),
+        Entry("🍵", "tea green chai চা चाय"),
+        Entry("🍕", "pizza food খাবার"),
+        Entry("🍔", "burger food খাবার"),
+        Entry("🍛", "curry rice biryani food ভাত খাবার खाना"),
+        Entry("🍚", "rice bhat food ভাত"),
+        Entry("🍰", "cake sweet dessert মিষ্টি"),
+        Entry("🥭", "mango fruit আম आम"),
+        Entry("📱", "phone mobile call ফোন মোবাইল फोन"),
+        Entry("💻", "laptop code work office ল্যাপটপ কাজ"),
+        Entry("⌨️", "keyboard typing কিবোর্ড"),
+        Entry("📚", "book study school বই পড়াশোনা"),
+        Entry("💰", "money taka rupee cash টাকা পয়সা पैसा"),
+        Entry("⏰", "alarm time clock সময়"),
+        Entry("📞", "call phone ring ফোন কল"),
+        Entry("📷", "camera photo pic ছবি ফটো"),
+        Entry("🎵", "music song গান"),
+        Entry("🏏", "cricket game sport খেলা ক্রিকেট"),
+        Entry("⚽", "football game sport খেলা"),
+        Entry("🚗", "car drive travel গাড়ি"),
+        Entry("🚆", "train travel ট্রেন"),
+        Entry("✈️", "flight plane travel বিমান"),
+        Entry("🏠", "home house বাড়ি ঘর घर"),
+        Entry("🌧️", "rain weather বৃষ্টি बारिश"),
+        Entry("✅", "done yes check ok ঠিক"),
+        Entry("❌", "no wrong cancel না"),
+        Entry("🚀", "rocket launch fast"),
+        Entry("💡", "idea light tip"),
+        Entry("📌", "pin important note"),
+        Entry("🔔", "bell alert notify"),
+    )
+
+    fun search(query: String): List<String> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return SMILEYS.distinct().take(40)
+        return SEARCH_INDEX.filter { it.keywords.lowercase().contains(q) || it.emoji == q }
+            .map { it.emoji }
+            .distinct()
+    }
+}

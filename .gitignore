@@ -48,3 +48,6 @@ app.*.map.json
 .widget_preview/
 .agent-screens/
 .agent-pack-backups/
+
+# Optional local fonts for screenshot rendering (see shot_registry.dart)
+tool/screenshots/fonts/

@@ -20,6 +20,7 @@ abstract final class AppPalette {
 ThemeData buildTypeGeniusTheme({
   required Brightness brightness,
   required Color accent,
+  List<String>? fontFamilyFallback,
 }) {
   final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
@@ -31,6 +32,7 @@ ThemeData buildTypeGeniusTheme({
   );
   return ThemeData(
     useMaterial3: true,
+    fontFamilyFallback: fontFamilyFallback,
     colorScheme: scheme,
     scaffoldBackgroundColor: dark
         ? AppPalette.darkBackground

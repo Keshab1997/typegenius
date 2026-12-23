@@ -18,7 +18,10 @@ data class ImeSettings(
     val glideTyping: Boolean = true,
     val amoledDark: Boolean = false,
     val keyBorders: Boolean = false,
+    val themePreset: String = "default", // default, amoled, ocean, forest, sunset
     val hapticStrengthMs: Int = 18,
+    val clipboardExpiryHours: Int = 0, // 0 = never, 1 = 1h, 24 = 24h
+    val resetHabitsAtMs: Long = 0L,
     val themeMode: String = "system",
     val accentColor: Long = 0xFF8B5CF6,
     val heightFactor: Float = 1.0f,
@@ -51,6 +54,9 @@ object ImePrefs {
     private const val MACROS_KEY = "typegenius_macros_v1"
     private const val MACROS_JSON_KEY = "macros"
     private const val PINNED_CLIPS_JSON_KEY = "pinnedClips"
+    private const val CLIP_TS_KEY = "typegenius_clip_ts_v1"
+    private const val LAST_HABIT_RESET_KEY = "typegenius_last_habit_reset_ms"
+    private const val CUSTOM_AI_PROMPTS_JSON_KEY = "customAiPrompts"
     private const val PER_APP_LANG_KEY = "typegenius_per_app_lang_v1"
     private const val SNIPPETS_JSON_KEY = "pinnedSnippets"
     private const val MAX_CLIPBOARD_ITEMS = 20
@@ -81,7 +87,11 @@ object ImePrefs {
                 glideTyping = json.optBoolean("glideTyping", true),
                 amoledDark = json.optBoolean("amoledDark", false),
                 keyBorders = json.optBoolean("keyBorders", false),
+                themePreset = json.optString("themePreset", "default")
+                    .takeIf { it in setOf("default", "amoled", "ocean", "forest", "sunset") } ?: "default",
                 hapticStrengthMs = json.optInt("hapticStrengthMs", 18).coerceIn(10, 40),
+                clipboardExpiryHours = json.optInt("clipboardExpiryHours", 0).takeIf { it in setOf(0, 1, 24) } ?: 0,
+                resetHabitsAtMs = json.optLong("resetHabitsAtMs", 0L),
                 themeMode = json.optString("themeMode", "system"),
                 accentColor = json.optLong("accentColorValue", 0xFF8B5CF6L),
                 heightFactor = json.optDouble("keyboardHeightFactor", 1.0).toFloat(),
@@ -127,6 +137,71 @@ object ImePrefs {
     fun saveHiInputMode(context: Context, mode: String) {
         val safe = if (mode == "native") "native" else "phonetic"
         updateJson(context) { it.put("hiInputMode", safe) }
+    }
+
+    fun saveStringSetting(context: Context, key: String, value: String) {
+        updateJson(context) { it.put(key, value) }
+    }
+
+    fun loadClipTimestamps(context: Context): MutableMap<String, Long> {
+        val out = LinkedHashMap<String, Long>()
+        val raw = try {
+            prefs(context).getString(CLIP_TS_KEY, null)
+        } catch (_: ClassCastException) {
+            null
+        } ?: return out
+        return try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = obj.optLong(k, 0L)
+            }
+            out
+        } catch (_: Exception) {
+            out
+        }
+    }
+
+    fun recordClipTimestamp(context: Context, text: String, nowMs: Long = System.currentTimeMillis()) {
+        val map = loadClipTimestamps(context)
+        map[text] = nowMs
+        // Keep bounded so prefs never bloat.
+        val trimmed = map.entries.sortedByDescending { it.value }.take(MAX_CLIPBOARD_ITEMS * 2)
+        val obj = JSONObject()
+        trimmed.forEach { obj.put(it.key, it.value) }
+        prefs(context).edit().putString(CLIP_TS_KEY, obj.toString()).apply()
+    }
+
+    fun loadLastHabitResetMs(context: Context): Long = try {
+        prefs(context).getLong(LAST_HABIT_RESET_KEY, 0L)
+    } catch (_: ClassCastException) {
+        0L
+    }
+
+    fun markHabitResetDone(context: Context, tsMs: Long) {
+        prefs(context).edit().putLong(LAST_HABIT_RESET_KEY, tsMs).apply()
+    }
+
+    fun loadCustomAiPrompts(context: Context): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        val raw = try {
+            prefs(context).getString(KEY, null)
+        } catch (_: ClassCastException) {
+            null
+        } ?: return out
+        return try {
+            val arr = JSONObject(raw).optJSONArray(CUSTOM_AI_PROMPTS_JSON_KEY) ?: return out
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val label = obj.optString("label", "").trim()
+                val prompt = obj.optString("prompt", "").trim()
+                if (label.isNotEmpty() && prompt.isNotEmpty()) out.add(label to prompt)
+            }
+            out
+        } catch (_: Exception) {
+            out
+        }
     }
 
     fun saveIntSetting(context: Context, key: String, value: Int) {

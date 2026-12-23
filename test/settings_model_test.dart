@@ -123,4 +123,37 @@ void main() {
     expect(clamped.bnInputMode, 'phonetic');
     expect(clamped.oneHandedMode, 'OFF');
   });
+
+  test(
+    'Batch 11 themePreset, clipboardExpiryHours, customAiPrompts & safe backup',
+    () {
+      const original = SettingsModel(
+        appToken: 'secret-token-must-strip',
+        themePreset: 'ocean',
+        clipboardExpiryHours: 24,
+        resetHabitsAtMs: 123456,
+        customAiPrompts: <CustomAiPrompt>[
+          CustomAiPrompt(
+            label: 'Hinglish → EN',
+            prompt: 'Translate to clear English',
+          ),
+        ],
+      );
+      final backup = original.toSafeBackupJson();
+      expect(backup.containsKey('appToken'), isFalse);
+
+      final restored = SettingsModel.fromJson(original.toJson());
+      expect(restored.themePreset, 'ocean');
+      expect(restored.clipboardExpiryHours, 24);
+      expect(restored.resetHabitsAtMs, 123456);
+      expect(restored.customAiPrompts.single.label, 'Hinglish → EN');
+
+      final fallback = SettingsModel.fromJson(<String, dynamic>{
+        'themePreset': 'unknown',
+        'clipboardExpiryHours': 99,
+      });
+      expect(fallback.themePreset, 'default');
+      expect(fallback.clipboardExpiryHours, 0);
+    },
+  );
 }

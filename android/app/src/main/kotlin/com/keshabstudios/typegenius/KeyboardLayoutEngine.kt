@@ -992,4 +992,48 @@ object KeyboardLayoutEngine {
         )
         return rows
     }
+
+    /** Clean calculator-style 4x4 numpad for numeric, OTP, phone & datetime input fields. */
+    fun buildNumpadRows(metrics: KeyboardMetrics, phoneMode: Boolean = false): List<RowLayout> {
+        val totalAvail = metrics.keyAreaHeightPx - metrics.topPadPx - metrics.bottomPadPx - 3 * metrics.vGapPx
+        val rowH = max(1, totalAvail / 4)
+        val lastH = max(1, totalAvail - 3 * rowH)
+        var y = metrics.topPadPx
+        val out = ArrayList<RowLayout>(4)
+
+        fun numKey(label: String, style: KeyStyle = KeyStyle.NUMBER, action: KeyAction = KeyAction.CHAR, icon: KeyIcon = KeyIcon.NONE, alts: List<String> = emptyList()) =
+            KeySpec(
+                id = "np_${label.ifEmpty { action.name }}",
+                label = label,
+                action = action,
+                style = style,
+                icon = icon,
+                alternates = alts,
+                weight = if (style == KeyStyle.NUMBER) 1.2f else 0.9f,
+                contentDescription = label.ifEmpty { action.name },
+            )
+
+        val rowsSpec = if (phoneMode) {
+            listOf(
+                listOf(numKey("1"), numKey("2"), numKey("3"), numKey("-", KeyStyle.SPECIAL)),
+                listOf(numKey("4"), numKey("5"), numKey("6"), numKey("+", KeyStyle.SPECIAL, alts = listOf("(", ")"))),
+                listOf(numKey("7"), numKey("8"), numKey("9"), numKey("", KeyStyle.SPECIAL, KeyAction.BACKSPACE, KeyIcon.BACKSPACE)),
+                listOf(numKey("*", KeyStyle.SPECIAL, alts = listOf(",", ";")), numKey("0", alts = listOf("+")), numKey("#", KeyStyle.SPECIAL), numKey("", KeyStyle.ENTER, KeyAction.ENTER, KeyIcon.ENTER)),
+            )
+        } else {
+            listOf(
+                listOf(numKey("1"), numKey("2"), numKey("3"), numKey("-", KeyStyle.SPECIAL)),
+                listOf(numKey("4"), numKey("5"), numKey("6"), numKey(" ", KeyStyle.SPECIAL, KeyAction.SPACE)),
+                listOf(numKey("7"), numKey("8"), numKey("9"), numKey("", KeyStyle.SPECIAL, KeyAction.BACKSPACE, KeyIcon.BACKSPACE)),
+                listOf(numKey(".", KeyStyle.SPECIAL, alts = listOf(",")), numKey("0"), numKey("=", KeyStyle.SPECIAL, alts = listOf("+", "*", "/")), numKey("", KeyStyle.ENTER, KeyAction.ENTER, KeyIcon.ENTER)),
+            )
+        }
+
+        for ((idx, specs) in rowsSpec.withIndex()) {
+            val h = if (idx == 3) lastH else rowH
+            out.add(layoutWeightedRow(specs, metrics, h, y))
+            y += h + metrics.vGapPx
+        }
+        return out
+    }
 }

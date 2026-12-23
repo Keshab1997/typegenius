@@ -144,6 +144,72 @@ object SmartUtilitiesEngine {
         if (OTP_CONTEXT.none { low.contains(it) }) return null
         return OTP_DIGITS_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
     }
+
+    // --------------------------------------------------------- Smart Clipboard Tagging & Expiry
+
+    enum class ClipTag(val label: String) {
+        ALL("All"),
+        URL("Links"),
+        EMAIL("Email"),
+        PHONE("Phone"),
+        UPI("UPI"),
+        TEXT("Text"),
+    }
+
+    private val URL_RE = Regex("""^(https?://|www\.)\S+""", RegexOption.IGNORE_CASE)
+    private val EMAIL_RE = Regex("""^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$""")
+    private val UPI_RE = Regex("""^[A-Za-z0-9._\-]{2,}@[A-Za-z]{2,}$""")
+    private val PHONE_RE = Regex("""^\+?[0-9][0-9\s\-]{7,15}$""")
+
+    fun classifyClip(text: String): ClipTag {
+        val t = text.trim()
+        return when {
+            URL_RE.containsMatchIn(t) -> ClipTag.URL
+            EMAIL_RE.matches(t) -> ClipTag.EMAIL
+            UPI_RE.matches(t) -> ClipTag.UPI
+            PHONE_RE.matches(t) -> ClipTag.PHONE
+            else -> ClipTag.TEXT
+        }
+    }
+
+    fun filterClipsByTag(clips: List<String>, tag: ClipTag): List<String> =
+        if (tag == ClipTag.ALL) clips else clips.filter { classifyClip(it) == tag }
+
+    fun pruneExpiredClips(
+        clips: List<String>,
+        timestamps: Map<String, Long>,
+        pinned: Set<String>,
+        expiryHours: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<String> {
+        if (expiryHours <= 0) return clips
+        val ttlMs = expiryHours.toLong() * 3600_000L
+        return clips.filter { clip ->
+            clip in pinned || run {
+                val ts = timestamps[clip] ?: return@run true
+                (nowMs - ts) <= ttlMs
+            }
+        }
+    }
+
+    // --------------------------------------------------------- Voice Punctuation Commands
+
+    private val VOICE_PUNCT_RULES = listOf(
+        Regex("""\s*\b(full stop|period)\b""", RegexOption.IGNORE_CASE) to ".",
+        Regex("""\s*\bquestion mark\b""", RegexOption.IGNORE_CASE) to "?",
+        Regex("""\s*\bexclamation mark\b""", RegexOption.IGNORE_CASE) to "!",
+        Regex("""\s*\bcomma\b""", RegexOption.IGNORE_CASE) to ",",
+        Regex("""\s*\b(new line|newline)\b""", RegexOption.IGNORE_CASE) to "\n",
+        Regex("""\s*(দাড়ি|দাড়ি|dari|पूर्णविराम|purnaviram)""", RegexOption.IGNORE_CASE) to "।",
+    )
+
+    fun applyVoicePunctuation(rawTranscript: String): String {
+        var out = rawTranscript
+        for ((pattern, repl) in VOICE_PUNCT_RULES) {
+            out = pattern.replace(out, repl)
+        }
+        return out
+    }
 }
 
 /** Expanded multi-language emoji catalog with EN / BN / HI keyword search. */
@@ -181,6 +247,14 @@ object EmojiCatalog {
         "🎵", "🎧", "🎮", "⚽", "🏏", "🏆", "🎯", "🎁",
         "🚗", "🚕", "🚆", "✈️", "🏠", "🏢", "🏥", "🌧️",
         "✅", "❌", "⚠️", "🚀", "💡", "🛠️", "📌", "🔔",
+    )
+    val KAOMOJI = listOf(
+        "¯\\_(ツ)_/¯", "(╯°□°）╯", "(•‿•)", "(≧▽≦)",
+        "(¬‿¬)", "(づ｡◕‿‿◕｡)づ", "ಥ_ಥ", "(☞ﾟヮﾟ)☞",
+        "( ͡° ͜ʖ ͡°)", "ʕ•ᴥ•ʔ", "(T_T)", "(^_~)",
+        "(*^‿^*)", "(>_<)", "(o_o)", "(-_-)",
+        "৳", "₹", "€", "£", "¥", "→", "←", "↑", "↓",
+        "★", "☆", "✓", "✗", "°", "±", "×", "÷", "∞", "≈", "•", "—",
     )
 
     private val SEARCH_INDEX = listOf(

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/ai/ai_actions.dart';
@@ -199,6 +202,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SettingsPage.privacy,
               ),
               const Divider(height: 1, indent: 68),
+              ListTile(
+                leading: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.import_export_outlined,
+                    size: 20,
+                    color: scheme.onPrimaryContainer,
+                  ),
+                ),
+                title: const Text('Backup & restore'),
+                subtitle: const Text('Export/import settings JSON (no token)'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _showBackupDialog(settings),
+              ),
+              const Divider(height: 1, indent: 68),
+              ListTile(
+                leading: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.cleaning_services_outlined,
+                    size: 20,
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+                title: const Text('Reset learned words'),
+                subtitle: const Text('Wipe on-device typing habits'),
+                onTap: () async {
+                  await widget.onChanged(
+                    settings.copyWith(
+                      resetHabitsAtMs: DateTime.now().millisecondsSinceEpoch,
+                    ),
+                  );
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Learned words scheduled to clear on next keyboard open.',
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const Divider(height: 1, indent: 68),
               tile(
                 Icons.info_outline,
                 'About',
@@ -210,6 +266,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ],
     );
+  }
+
+  Future<void> _showBackupDialog(SettingsModel settings) async {
+    final controller = TextEditingController(
+      text: const JsonEncoder.withIndent('  ')
+          .convert(settings.toSafeBackupJson()),
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Backup & restore settings'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'Copy to back up or paste JSON to restore. AI tokens are excluded for safety.',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                maxLines: 8,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                decoration: const InputDecoration(border: OutlineInputBorder()),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: controller.text));
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Backup JSON copied to clipboard.'),
+                ),
+              );
+            },
+            child: const Text('Copy'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                final decoded = jsonDecode(controller.text);
+                if (decoded is Map) {
+                  final map = Map<String, dynamic>.from(decoded);
+                  // Keep current build token intact when restoring backup JSON.
+                  map['appToken'] = settings.appToken;
+                  await widget.onChanged(SettingsModel.fromJson(map));
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Settings restored from JSON.'),
+                    ),
+                  );
+                }
+              } catch (_) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Invalid JSON — please check and retry.'),
+                  ),
+                );
+              }
+            },
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
   }
 
   Widget _languagesPage(SettingsModel settings) {
@@ -337,6 +470,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 16),
+        Text('Theme preset', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final (id, label) in const <(String, String)>[
+              ('default', 'Default'),
+              ('amoled', 'AMOLED'),
+              ('ocean', 'Ocean'),
+              ('forest', 'Forest'),
+              ('sunset', 'Sunset'),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: settings.themePreset == id,
+                onSelected: (_) => widget.onChanged(
+                  settings.copyWith(
+                    themePreset: id,
+                    amoledDark: id == 'amoled',
+                  ),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 16),
         Text('One-handed mode', style: Theme.of(context).textTheme.titleMedium),
@@ -795,6 +954,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 widget.onChanged(settings.copyWith(clipboardHistoryEnabled: v)),
           ),
         ),
+        const SizedBox(height: 12),
+        Text(
+          'Auto-expire unpinned clips',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 8),
+        SegmentedButton<int>(
+          segments: const <ButtonSegment<int>>[
+            ButtonSegment(value: 0, label: Text('Never')),
+            ButtonSegment(value: 1, label: Text('1 hour')),
+            ButtonSegment(value: 24, label: Text('24 hours')),
+          ],
+          selected: <int>{settings.clipboardExpiryHours},
+          onSelectionChanged: (v) => widget.onChanged(
+            settings.copyWith(clipboardExpiryHours: v.first),
+          ),
+        ),
         const SizedBox(height: 14),
         if (settings.pinnedClips.isNotEmpty) ...<Widget>[
           Text('Pinned clips', style: Theme.of(context).textTheme.titleSmall),
@@ -1001,6 +1177,60 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
     tier: s.tier,
   );
 
+  Future<void> _addCustomPrompt() async {
+    final labelCtrl = TextEditingController();
+    final promptCtrl = TextEditingController();
+    final entry = await showDialog<CustomAiPrompt>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add AI prompt chip'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            TextField(
+              controller: labelCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Chip label (e.g. Hinglish → EN)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: promptCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Instruction (sent only when tapped)',
+              ),
+              maxLines: 2,
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final l = labelCtrl.text.trim();
+              final p = promptCtrl.text.trim();
+              if (l.isNotEmpty && p.isNotEmpty) {
+                Navigator.of(ctx).pop(CustomAiPrompt(label: l, prompt: p));
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    labelCtrl.dispose();
+    promptCtrl.dispose();
+    if (entry != null) {
+      final next = List<CustomAiPrompt>.from(widget.settings.customAiPrompts)
+        ..removeWhere((x) => x.label.toLowerCase() == entry.label.toLowerCase())
+        ..add(entry);
+      await widget.onChanged(widget.settings.copyWith(customAiPrompts: next));
+    }
+  }
+
   Future<void> _save() async {
     await widget.onChanged(_draft());
     if (!mounted) return;
@@ -1174,6 +1404,67 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
           ],
           selected: <String>{_tier},
           onSelectionChanged: (values) => setState(() => _tier = values.first),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: <Widget>[
+            Text(
+              'Custom AI prompt chips',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add'),
+              onPressed: _addCustomPrompt,
+            ),
+          ],
+        ),
+        Card(
+          child: settings.customAiPrompts.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Text(
+                    'Add reusable chips like "Hinglish → EN" or "Short BN Reply" '
+                    'to appear inside the keyboard AI panel.',
+                  ),
+                )
+              : Column(
+                  children: <Widget>[
+                    for (final (i, item) in settings.customAiPrompts.indexed)
+                      Column(
+                        children: <Widget>[
+                          ListTile(
+                            leading: Icon(
+                              Icons.auto_awesome,
+                              size: 18,
+                              color: scheme.primary,
+                            ),
+                            title: Text(item.label),
+                            subtitle: Text(
+                              item.prompt,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              tooltip: 'Delete prompt chip',
+                              onPressed: () {
+                                final next = List<CustomAiPrompt>.from(
+                                  settings.customAiPrompts,
+                                )..removeAt(i);
+                                widget.onChanged(
+                                  settings.copyWith(customAiPrompts: next),
+                                );
+                              },
+                            ),
+                          ),
+                          if (i < settings.customAiPrompts.length - 1)
+                            const Divider(height: 1, indent: 56),
+                        ],
+                      ),
+                  ],
+                ),
         ),
         const SizedBox(height: 20),
         FilledButton(

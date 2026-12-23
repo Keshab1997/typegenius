@@ -45,6 +45,25 @@ class TextMacroEntry {
   );
 }
 
+/// Custom AI rewrite chip synced with the native IME AI Magic panel.
+@immutable
+class CustomAiPrompt {
+  const CustomAiPrompt({required this.label, required this.prompt});
+
+  final String label;
+  final String prompt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'label': label,
+    'prompt': prompt,
+  };
+
+  factory CustomAiPrompt.fromJson(Map<String, dynamic> json) => CustomAiPrompt(
+    label: (json['label'] as String? ?? '').trim(),
+    prompt: (json['prompt'] as String? ?? '').trim(),
+  );
+}
+
 /// All user-facing preferences. Serialised as one JSON string under the
 /// `settings_json` key so the native Kotlin IME can read the exact same
 /// file (`FlutterSharedPreferences.xml`, key `flutter.settings_json`).
@@ -61,7 +80,10 @@ class SettingsModel {
     this.glideTyping = true,
     this.amoledDark = false,
     this.keyBorders = false,
+    this.themePreset = 'default',
     this.hapticStrengthMs = 18,
+    this.clipboardExpiryHours = 0,
+    this.resetHabitsAtMs = 0,
     this.themeMode = ThemeMode.system,
     this.accentColorValue = 0xFF8B5CF6,
     this.keyboardHeightFactor = 1.0,
@@ -87,6 +109,7 @@ class SettingsModel {
     this.clipboardHistory = const <String>[],
     this.pinnedClips = const <String>[],
     this.macros = const <TextMacroEntry>[],
+    this.customAiPrompts = const <CustomAiPrompt>[],
   });
 
   final AppLanguage language;
@@ -99,7 +122,10 @@ class SettingsModel {
   final bool glideTyping;
   final bool amoledDark;
   final bool keyBorders;
+  final String themePreset; // 'default', 'amoled', 'ocean', 'forest', 'sunset'
   final int hapticStrengthMs;
+  final int clipboardExpiryHours; // 0 = never, 1 = 1h, 24 = 24h
+  final int resetHabitsAtMs;
   final ThemeMode themeMode;
   final int accentColorValue;
   final double keyboardHeightFactor;
@@ -123,6 +149,7 @@ class SettingsModel {
   final List<String> clipboardHistory;
   final List<String> pinnedClips;
   final List<TextMacroEntry> macros;
+  final List<CustomAiPrompt> customAiPrompts;
 
   /// Build-time token wins over any stored value so rotating the CI
   /// secret takes effect with the next build; URL/App ID fall back to
@@ -166,7 +193,10 @@ class SettingsModel {
     bool? glideTyping,
     bool? amoledDark,
     bool? keyBorders,
+    String? themePreset,
     int? hapticStrengthMs,
+    int? clipboardExpiryHours,
+    int? resetHabitsAtMs,
     ThemeMode? themeMode,
     int? accentColorValue,
     double? keyboardHeightFactor,
@@ -188,6 +218,7 @@ class SettingsModel {
     List<String>? clipboardHistory,
     List<String>? pinnedClips,
     List<TextMacroEntry>? macros,
+    List<CustomAiPrompt>? customAiPrompts,
   }) {
     return SettingsModel(
       language: language ?? this.language,
@@ -200,7 +231,10 @@ class SettingsModel {
       glideTyping: glideTyping ?? this.glideTyping,
       amoledDark: amoledDark ?? this.amoledDark,
       keyBorders: keyBorders ?? this.keyBorders,
+      themePreset: themePreset ?? this.themePreset,
       hapticStrengthMs: hapticStrengthMs ?? this.hapticStrengthMs,
+      clipboardExpiryHours: clipboardExpiryHours ?? this.clipboardExpiryHours,
+      resetHabitsAtMs: resetHabitsAtMs ?? this.resetHabitsAtMs,
       themeMode: themeMode ?? this.themeMode,
       accentColorValue: accentColorValue ?? this.accentColorValue,
       keyboardHeightFactor: keyboardHeightFactor ?? this.keyboardHeightFactor,
@@ -223,8 +257,12 @@ class SettingsModel {
       clipboardHistory: clipboardHistory ?? this.clipboardHistory,
       pinnedClips: pinnedClips ?? this.pinnedClips,
       macros: macros ?? this.macros,
+      customAiPrompts: customAiPrompts ?? this.customAiPrompts,
     );
   }
+
+  /// Safe export payload for Backup/Restore — intentionally strips appToken.
+  Map<String, dynamic> toSafeBackupJson() => toJson()..remove('appToken');
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'language': language.code,
@@ -237,7 +275,10 @@ class SettingsModel {
     'glideTyping': glideTyping,
     'amoledDark': amoledDark,
     'keyBorders': keyBorders,
+    'themePreset': themePreset,
     'hapticStrengthMs': hapticStrengthMs,
+    'clipboardExpiryHours': clipboardExpiryHours,
+    'resetHabitsAtMs': resetHabitsAtMs,
     'themeMode': themeMode.name,
     'accentColorValue': accentColorValue,
     'keyboardHeightFactor': keyboardHeightFactor,
@@ -259,6 +300,7 @@ class SettingsModel {
     'clipboardHistory': clipboardHistory,
     'pinnedClips': pinnedClips,
     'macros': macros.map((e) => e.toJson()).toList(),
+    'customAiPrompts': customAiPrompts.map((e) => e.toJson()).toList(),
   };
 
   factory SettingsModel.fromJson(Map<String, dynamic> json) {
@@ -269,6 +311,7 @@ class SettingsModel {
     final rawHistory = json['clipboardHistory'];
     final rawPinned = json['pinnedClips'];
     final rawMacros = json['macros'];
+    final rawPrompts = json['customAiPrompts'];
     final parsedMacros = <TextMacroEntry>[];
     if (rawMacros is List) {
       for (final item in rawMacros) {
@@ -282,9 +325,31 @@ class SettingsModel {
         }
       }
     }
+    final parsedPrompts = <CustomAiPrompt>[];
+    if (rawPrompts is List) {
+      for (final item in rawPrompts) {
+        if (item is Map) {
+          final entry = CustomAiPrompt.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (entry.label.isNotEmpty && entry.prompt.isNotEmpty) {
+            parsedPrompts.add(entry);
+          }
+        }
+      }
+    }
     final rawBnMode = json['bnInputMode'] as String?;
     final rawHiMode = json['hiInputMode'] as String?;
     final rawOneHand = json['oneHandedMode'] as String?;
+    final rawPreset = json['themePreset'] as String?;
+    const validPresets = <String>{
+      'default',
+      'amoled',
+      'ocean',
+      'forest',
+      'sunset',
+    };
+    final rawExpiry = (json['clipboardExpiryHours'] as num?)?.toInt() ?? 0;
     return SettingsModel(
       language: AppLanguage.fromCode(json['language'] as String?),
       bnInputMode: rawBnMode == 'native' ? 'native' : 'phonetic',
@@ -298,8 +363,11 @@ class SettingsModel {
       glideTyping: json['glideTyping'] as bool? ?? true,
       amoledDark: json['amoledDark'] as bool? ?? false,
       keyBorders: json['keyBorders'] as bool? ?? false,
+      themePreset: validPresets.contains(rawPreset) ? rawPreset! : 'default',
       hapticStrengthMs: ((json['hapticStrengthMs'] as num?)?.toInt() ?? 18)
           .clamp(10, 40),
+      clipboardExpiryHours: (rawExpiry == 1 || rawExpiry == 24) ? rawExpiry : 0,
+      resetHabitsAtMs: (json['resetHabitsAtMs'] as num?)?.toInt() ?? 0,
       themeMode: mode,
       accentColorValue:
           (json['accentColorValue'] as num?)?.toInt() ?? 0xFF8B5CF6,
@@ -327,6 +395,7 @@ class SettingsModel {
           ? rawPinned.map((e) => e.toString()).toList()
           : const <String>[],
       macros: parsedMacros,
+      customAiPrompts: parsedPrompts,
     );
   }
 }

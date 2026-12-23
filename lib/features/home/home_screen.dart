@@ -201,6 +201,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      for (final sample in const <String>[
+                        '25*4=',
+                        'today',
+                        'ami bhalo achi',
+                        'namaste',
+                      ])
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            sample,
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          onPressed: () {
+                            _sandboxController.text = sample;
+                            _sandboxController.selection =
+                                TextSelection.collapsed(offset: sample.length);
+                          },
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -213,6 +238,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 'Language',
                 '${settings.language.label} · ${settings.language.nativeLabel}',
               ),
+              ('Theme preset', settings.themePreset),
+              ('Shortcut macros', '${settings.macros.length}'),
               ('AI model', '${settings.model} · ${settings.tier}'),
               ('AI actions used', '${settings.aiUsageCount}'),
               (

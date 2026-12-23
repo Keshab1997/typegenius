@@ -1,0 +1,69 @@
+import com.keshabstudios.typegenius.EmojiCatalog
+import com.keshabstudios.typegenius.SmartUtilitiesEngine
+import com.keshabstudios.typegenius.SuggestionCorpus
+import com.keshabstudios.typegenius.Transliteration
+
+private fun check(cond: Boolean, msg: String) {
+    if (!cond) error("FAIL: $msg")
+}
+
+fun main() {
+    // 1. Inline calculator
+    check(SmartUtilitiesEngine.evaluateInlineCalc("25*4=") == "100", "25*4=")
+    check(SmartUtilitiesEngine.evaluateInlineCalc("100/4=") == "25", "100/4=")
+    check(SmartUtilitiesEngine.evaluateInlineCalc("12+8*2=") == "28", "precedence 12+8*2=")
+    check(SmartUtilitiesEngine.evaluateInlineCalc("(12+8)*2=") == "40", "parens (12+8)*2=")
+    check(SmartUtilitiesEngine.evaluateInlineCalc("10/0=") == null, "div by zero must return null")
+    check(SmartUtilitiesEngine.evaluateInlineCalc("hello=") == null, "non-math must return null")
+
+    // 2. Date/time shortcuts (EN / BN / HI)
+    check(SmartUtilitiesEngine.dateTimeShortcut("today")?.contains("202") == true, "today")
+    check(!SmartUtilitiesEngine.dateTimeShortcut("আজ").isNullOrBlank(), "BN আজ")
+    check(!SmartUtilitiesEngine.dateTimeShortcut("आज").isNullOrBlank(), "HI आज")
+    check(!SmartUtilitiesEngine.dateTimeShortcut("now").isNullOrBlank(), "now")
+    check(!SmartUtilitiesEngine.dateTimeShortcut("সময়").isNullOrBlank(), "BN সময়")
+    check(!SmartUtilitiesEngine.dateTimeShortcut("समय").isNullOrBlank(), "HI समय")
+    check(SmartUtilitiesEngine.dateTimeShortcut("samay") != null, "samay")
+
+    // 3. Transient OTP detector
+    check(SmartUtilitiesEngine.detectOtp("Your OTP is 482910. Do not share.") == "482910", "OTP 6-digit")
+    check(SmartUtilitiesEngine.detectOtp("G-938421 is your verification code") == "938421", "G-OTP")
+    check(SmartUtilitiesEngine.detectOtp("Meet me at 2026 in Bardhaman") == null, "non-OTP year")
+    check(SmartUtilitiesEngine.detectOtp("Call 9876543210 tomorrow") == null, "phone != OTP")
+
+    // 4. Smart clipboard tagging & expiry
+    check(SmartUtilitiesEngine.classifyClip("https://github.com/Keshab1997") == SmartUtilitiesEngine.ClipTag.URL, "URL")
+    check(SmartUtilitiesEngine.classifyClip("hello@example.com") == SmartUtilitiesEngine.ClipTag.EMAIL, "EMAIL")
+    check(SmartUtilitiesEngine.classifyClip("keshab@okaxis") == SmartUtilitiesEngine.ClipTag.UPI, "UPI")
+    check(SmartUtilitiesEngine.classifyClip("+91 9876543210") == SmartUtilitiesEngine.ClipTag.PHONE, "PHONE")
+    check(SmartUtilitiesEngine.classifyClip("Random note") == SmartUtilitiesEngine.ClipTag.TEXT, "TEXT")
+    val kept = SmartUtilitiesEngine.pruneExpiredClips(
+        clips = listOf("fresh", "old", "pinned-old"),
+        timestamps = mapOf("fresh" to 10_000_000L, "old" to 1_000L, "pinned-old" to 1_000L),
+        pinned = setOf("pinned-old"),
+        expiryHours = 1,
+        nowMs = 10_000_000L + 60_000L,
+    )
+    check(kept == listOf("fresh", "pinned-old"), "expiry pruned old only: $kept")
+
+    // 5. Voice punctuation commands (EN / BN / HI)
+    check(SmartUtilitiesEngine.applyVoicePunctuation("hello comma how are you question mark") == "hello, how are you?", "EN voice punct")
+    check(SmartUtilitiesEngine.applyVoicePunctuation("আমি ভালো আছি দাড়ি") == "আমি ভালো আছি।", "BN voice dari")
+    check(SmartUtilitiesEngine.applyVoicePunctuation("मैं ठीक हूँ पूर्णविराम") == "मैं ठीक हूँ।", "HI voice purnaviram")
+
+    // 6. Emoji & Kaomoji catalog + EN/BN/HI search
+    check(EmojiCatalog.KAOMOJI.isNotEmpty(), "kaomoji present")
+    check(EmojiCatalog.search("চা").contains("☕"), "BN চা")
+    check(EmojiCatalog.search("ধন্যবাদ").contains("🙏"), "BN ধন্যবাদ")
+    check(EmojiCatalog.search("खुश").isNotEmpty(), "HI खुश")
+
+    // 7. Transliteration & Hindi bigrams
+    check(Transliteration.convert("namaste", "hi") == "नमस्ते", "HI namaste")
+    check(Transliteration.convert("chai", "hi") == "चाय", "HI chai")
+    val hiNext = SuggestionCorpus.suggest("मैं", "hi", emptyList())
+    check(hiNext.contains("ठीक"), "HI bigram मैं -> ठीक: $hiNext")
+    val hiCands = Transliteration.candidates("nam", "hi")
+    check(hiCands.size >= 2, "HI candidates: $hiCands")
+
+    println("PURE_IME_CHECK=OK")
+}

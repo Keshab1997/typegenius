@@ -32,7 +32,11 @@ enum class OneHandedMode(val label: String) {
 
 data class TextMacro(val trigger: String, val expansion: String)
 
-data class AppLanguageChoice(val languageCode: String, val bnInputMode: String)
+data class AppLanguageChoice(
+    val languageCode: String,
+    val bnInputMode: String,
+    val hiInputMode: String = "phonetic",
+)
 
 data class UndoRecord(
     val kind: Kind,
@@ -194,7 +198,8 @@ object TypingExperienceEngine {
             if (pkg.isNotBlank()) {
                 sb.append(pkg.replace("\t", "")).append('\t')
                     .append(choice.languageCode).append('\t')
-                    .append(choice.bnInputMode).append('\n')
+                    .append(choice.bnInputMode).append('\t')
+                    .append(choice.hiInputMode).append('\n')
             }
         }
         return sb.toString()
@@ -207,7 +212,8 @@ object TypingExperienceEngine {
             val parts = line.split('\t')
             if (parts.size >= 3 && parts[0].isNotBlank() && parts[1] in setOf("en", "bn", "hi")) {
                 val bnMode = if (parts[2] == "native") "native" else "phonetic"
-                out[parts[0]] = AppLanguageChoice(parts[1], bnMode)
+                val hiMode = if (parts.size >= 4 && parts[3] == "native") "native" else "phonetic"
+                out[parts[0]] = AppLanguageChoice(parts[1], bnMode, hiMode)
             }
         }
         return out
@@ -264,6 +270,16 @@ object TypingExperienceEngine {
     }
 
     // --------------------------------------------------------- Glide / gesture typing
+
+    private val GLIDE_LEXICON_HINGLISH = listOf(
+        "namaste", "kaise", "kaisa", "kahan", "kab", "kyun", "kya", "mein", "main", "tum",
+        "aap", "mera", "meri", "aapka", "aapki", "theek", "thik", "hoon", "hain", "hai",
+        "nahi", "haan", "achha", "accha", "bahut", "badhiya", "sundar", "dost", "bhai", "behen",
+        "didi", "ghar", "kaam", "samay", "aaj", "kal", "parso", "abhi", "phir", "chalo",
+        "ruko", "dekho", "suno", "bolo", "batao", "karo", "bhejo", "aao", "jao",
+        "shukriya", "dhanyavaad", "madad", "pyaar", "khush", "chai", "coffee", "paani",
+        "khana", "subah", "raat", "duniya", "bharat", "hindi", "zaroor", "baat", "sahi",
+    )
 
     private val GLIDE_LEXICON_EN = listOf(
         "the", "and", "for", "that", "this", "with", "you", "your", "have", "from",
@@ -328,7 +344,13 @@ object TypingExperienceEngine {
         if (sequence.size < 2) return emptyList()
 
         val vocab = buildSet {
-            addAll(if (languageCode == "bn") GLIDE_LEXICON_BANGLISH else GLIDE_LEXICON_EN)
+            addAll(
+                when (languageCode) {
+                    "bn" -> GLIDE_LEXICON_BANGLISH
+                    "hi" -> GLIDE_LEXICON_HINGLISH
+                    else -> GLIDE_LEXICON_EN
+                },
+            )
             for (w in extraWords) {
                 val low = w.lowercase()
                 if (low.length in 2..14 && low.all { it in 'a'..'z' }) add(low)

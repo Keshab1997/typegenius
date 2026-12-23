@@ -49,20 +49,116 @@ object KeyboardTheme {
         configuredAccent: Int = DEFAULT_SETTINGS_ACCENT,
         amoledDark: Boolean = false,
         keyBorders: Boolean = false,
+        themePreset: String = "default",
     ): KeyboardPalette {
-        val aiAccent = if (configuredAccent == DEFAULT_SETTINGS_ACCENT) {
+        val presetAccent = when (themePreset) {
+            "ocean" -> 0xFF0EA5E9.toInt()
+            "sunset" -> 0xFFF43F5E.toInt()
+            "forest" -> 0xFF10B981.toInt()
+            else -> configuredAccent
+        }
+        val useAmoled = isDark && (amoledDark || themePreset == "amoled")
+        val aiAccent = if (presetAccent == DEFAULT_SETTINGS_ACCENT) {
             if (isDark) 0xFFA78BFA.toInt() else 0xFF7C3AED.toInt()
         } else {
-            configuredAccent
+            presetAccent
         }
-        val enterBg = if (configuredAccent == DEFAULT_SETTINGS_ACCENT) {
-            if (isDark) 0xFF7C3AED.toInt() else 0xFF7C3AED.toInt()
+        val enterBg = if (presetAccent == DEFAULT_SETTINGS_ACCENT) {
+            0xFF7C3AED.toInt()
         } else {
-            configuredAccent
+            presetAccent
         }
         val enterFg = contrastOn(enterBg)
 
-        return if (isDark && amoledDark) {
+        if (isDark && themePreset == "ocean") {
+            return KeyboardPalette(
+                isDark = true,
+                keyboardBg = 0xFF0F172A.toInt(),
+                normalKeyBg = 0xFF1E293B.toInt(),
+                normalKeyPressedBg = 0xFF334155.toInt(),
+                normalKeyShadow = 0xFF020617.toInt(),
+                specialKeyBg = 0xFF172033.toInt(),
+                specialKeyPressedBg = 0xFF28354C.toInt(),
+                specialKeyShadow = 0xFF020617.toInt(),
+                mainText = 0xFFF8FAFC.toInt(),
+                secondaryText = 0xFF94A3B8.toInt(),
+                aiAccent = aiAccent,
+                aiTintBg = withAlpha(aiAccent, 0x2B),
+                aiTintPressedBg = withAlpha(aiAccent, 0x45),
+                enterKeyBg = enterBg,
+                enterKeyPressedBg = adjustBrightness(enterBg, 0.85f),
+                enterIconColor = enterFg,
+                shiftActiveBg = withAlpha(aiAccent, 0x33),
+                dividerColor = 0x26FFFFFF,
+                cardBg = 0xFF172033.toInt(),
+                chipBg = 0xFF1E293B.toInt(),
+                chipPressedBg = 0xFF334155.toInt(),
+                iconRippleBg = 0x22FFFFFF,
+                popupBg = 0xFF273449.toInt(),
+                popupStroke = 0x28FFFFFF,
+                keyBorderColor = if (keyBorders) 0x2EFFFFFF else 0,
+            )
+        }
+        if (isDark && themePreset == "forest") {
+            return KeyboardPalette(
+                isDark = true,
+                keyboardBg = 0xFF0C1A16.toInt(),
+                normalKeyBg = 0xFF172E28.toInt(),
+                normalKeyPressedBg = 0xFF234239.toInt(),
+                normalKeyShadow = 0xFF040B09.toInt(),
+                specialKeyBg = 0xFF11231E.toInt(),
+                specialKeyPressedBg = 0xFF1C352E.toInt(),
+                specialKeyShadow = 0xFF040B09.toInt(),
+                mainText = 0xFFECFDF5.toInt(),
+                secondaryText = 0xFF94BDB0.toInt(),
+                aiAccent = aiAccent,
+                aiTintBg = withAlpha(aiAccent, 0x2B),
+                aiTintPressedBg = withAlpha(aiAccent, 0x45),
+                enterKeyBg = enterBg,
+                enterKeyPressedBg = adjustBrightness(enterBg, 0.85f),
+                enterIconColor = enterFg,
+                shiftActiveBg = withAlpha(aiAccent, 0x33),
+                dividerColor = 0x24FFFFFF,
+                cardBg = 0xFF11231E.toInt(),
+                chipBg = 0xFF172E28.toInt(),
+                chipPressedBg = 0xFF234239.toInt(),
+                iconRippleBg = 0x22FFFFFF,
+                popupBg = 0xFF213C34.toInt(),
+                popupStroke = 0x28FFFFFF,
+                keyBorderColor = if (keyBorders) 0x2EFFFFFF else 0,
+            )
+        }
+        if (isDark && themePreset == "sunset") {
+            return KeyboardPalette(
+                isDark = true,
+                keyboardBg = 0xFF1C1318.toInt(),
+                normalKeyBg = 0xFF2D1F27.toInt(),
+                normalKeyPressedBg = 0xFF422E39.toInt(),
+                normalKeyShadow = 0xFF0B0609.toInt(),
+                specialKeyBg = 0xFF24181F.toInt(),
+                specialKeyPressedBg = 0xFF36242E.toInt(),
+                specialKeyShadow = 0xFF0B0609.toInt(),
+                mainText = 0xFFFFF1F2.toInt(),
+                secondaryText = 0xFFC7A4B0.toInt(),
+                aiAccent = aiAccent,
+                aiTintBg = withAlpha(aiAccent, 0x2B),
+                aiTintPressedBg = withAlpha(aiAccent, 0x45),
+                enterKeyBg = enterBg,
+                enterKeyPressedBg = adjustBrightness(enterBg, 0.85f),
+                enterIconColor = enterFg,
+                shiftActiveBg = withAlpha(aiAccent, 0x33),
+                dividerColor = 0x24FFFFFF,
+                cardBg = 0xFF24181F.toInt(),
+                chipBg = 0xFF2D1F27.toInt(),
+                chipPressedBg = 0xFF422E39.toInt(),
+                iconRippleBg = 0x22FFFFFF,
+                popupBg = 0xFF3B2832.toInt(),
+                popupStroke = 0x28FFFFFF,
+                keyBorderColor = if (keyBorders) 0x2EFFFFFF else 0,
+            )
+        }
+
+        return if (useAmoled) {
             KeyboardPalette(
                 isDark = true,
                 keyboardBg = 0xFF000000.toInt(),

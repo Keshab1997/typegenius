@@ -39,7 +39,7 @@ jobs:
           python-version: '3.12'
       - name: Run repo preflight checks
         run: python3 tool/preflight.py
-      - name: Compile pure-Kotlin IME engines
+      - name: Compile & test pure-Kotlin IME engines
         run: |
           KOTLIN_VER=2.1.0
           curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VER}/kotlin-compiler-${KOTLIN_VER}.zip" -o /tmp/kotlinc.zip
@@ -48,4 +48,11 @@ jobs:
             android/app/src/main/kotlin/com/keshabstudios/typegenius/Transliteration.kt \
             android/app/src/main/kotlin/com/keshabstudios/typegenius/SmartUtilitiesEngine.kt \
             -d /tmp/tg-pure.jar
+          /tmp/kotlinc/bin/kotlinc \
+            -cp /tmp/tg-pure.jar \
+            tool/PureImeCheck.kt \
+            -d /tmp/tg-check.jar
+          LANG=C.UTF-8 java -Dfile.encoding=UTF-8 \
+            -cp /tmp/tg-check.jar:/tmp/tg-pure.jar:/tmp/kotlinc/lib/kotlin-stdlib.jar \
+            PureImeCheckKt
           echo "Pure-Kotlin IME engine check passed."

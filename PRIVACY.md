@@ -1,0 +1,65 @@
+# TypeGenius AI — Privacy Policy (summary)
+
+TypeGenius AI is a keyboard. Keyboards see everything you type, so the
+default is: **nothing leaves your phone unless you explicitly ask for it.**
+
+## What we never do
+
+- Never send keystrokes, passwords, or typed text to any server as you type.
+- Never collect data in password fields, or in fields Android marks
+  `TYPE_TEXT_FLAG_NO_SUGGESTIONS` / `noPersonalizedLearning`: in those fields
+  AI actions, suggestion learning, recent-word learning and clipboard capture
+  are disabled in the keyboard itself.
+- Never upload clipboard contents automatically. Clipboard history is stored
+  only on this device (max 20 items) and can be deleted any time:
+  **TypeGenius app → Settings → Clipboard → Clear clipboard history**.
+- Never log your messages, clipboard, or API credentials. No analytics, no ads.
+- Never hardcode AI providers or keys in the app. There are no built-in keys
+  to leak.
+
+## What happens when you use AI Magic
+
+Only when you tap an AI Magic action button:
+
+1. The keyboard takes your current text selection (or the current line).
+2. That text, and only that text, is sent over HTTPS to **your own** AI Key
+   Hub gateway (`POST /functions/v1/ai-chat`) using **your own** Connected
+   App credentials (App ID + token you paste into Settings → AI settings).
+3. The result is shown as a preview. Nothing in your text field changes
+   until you tap **Insert**. **Copy**, **Retry** and **Undo** are separate
+   explicit actions.
+
+Your App token is stored only in this app's private storage on your device
+(Android app sandbox). It is never committed to git and never written to logs.
+AI Key Hub's operator (you, if you self-host it) handles that text under the
+hub's own policies for the providers you configured there.
+
+## Voice typing
+
+Voice typing uses Android's built-in speech recogniser
+(`android.speech.SpeechRecognizer`). Microphone permission is requested only
+when you tap the mic key or the button in Settings → Voice typing, with an
+explanation. Audio handling after that follows your device maker's speech
+service settings (typically Google's). Voice typing works independently of
+AI Key Hub.
+
+## Local data on this device
+
+- Settings (language, theme, height, AI config): app-private storage.
+- Recently used words / emojis (for suggestions): app-private storage,
+  never from sensitive fields, cleared when you clear app data / uninstall.
+- AI usage counters: a count and last model name only — never message text.
+
+## Your controls
+
+- Turn off suggestions, autocorrect, number row, haptics, sound or clipboard
+  history in Settings → Typing / Clipboard.
+- Clear clipboard history any time (Settings → Clipboard).
+- Remove AI credentials any time (clear the fields in Settings → AI settings
+  and save).
+- Uninstalling the app removes all local data above.
+
+## Contact
+
+Maintained by Keshab Studios (`com.keshabstudios.typegenius`).
+Questions: see the repository's main README / issues.

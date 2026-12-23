@@ -1,0 +1,28 @@
+name: typegenius
+description: "TypeGenius AI — premium multilingual AI keyboard (Flutter settings app + native Kotlin IME) powered by AI Key Hub."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  # Thin HTTP layer for the AI Key Hub native endpoint (/functions/v1/ai-chat).
+  # Deliberately no ai_key_hub_client git dependency: ai_key_hub is a private
+  # repo, so end users / CI could not fetch it. We implement the exact same
+  # wire contract (see API_GUIDE.md in the ai_key_hub repo) behind our own
+  # service abstraction instead.
+  http: ^1.2.0
+  shared_preferences: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

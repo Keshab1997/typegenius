@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- IME subtypes: English / Bengali / Hindi. The keyboard itself switches
+     language with its 🌐 key; subtypes let Android show it correctly in
+     the language/subtype pickers. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/subtype_english"
+        android:icon="@mipmap/ic_launcher"
+        android:locale="en_US"
+        android:imeSubtypeExtraValue="KeyboardLanguage=en" />
+    <subtype
+        android:label="@string/subtype_bengali"
+        android:icon="@mipmap/ic_launcher"
+        android:locale="bn_IN"
+        android:imeSubtypeExtraValue="KeyboardLanguage=bn" />
+    <subtype
+        android:label="@string/subtype_hindi"
+        android:icon="@mipmap/ic_launcher"
+        android:locale="hi_IN"
+        android:imeSubtypeExtraValue="KeyboardLanguage=hi" />
+</input-method>

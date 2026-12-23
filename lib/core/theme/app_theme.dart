@@ -27,6 +27,7 @@ ThemeData buildTypeGeniusTheme({
     seedColor: accent,
     brightness: brightness,
     primary: accent,
+    onPrimary: Colors.white,
     secondary: AppPalette.secondaryAccent,
     surface: dark ? AppPalette.darkSurface : AppPalette.lightSurface,
   );

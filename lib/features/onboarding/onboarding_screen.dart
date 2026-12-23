@@ -106,35 +106,97 @@ class _WelcomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight - 64),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                const Icon(
+                  Icons.auto_awesome,
+                  size: 72,
+                  color: Color(0xFF8B5CF6),
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  'TypeGenius AI',
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'A fast multilingual keyboard with an AI writing assistant '
+                  'inside — powered by your own AI Key Hub.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 24),
+                const Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: <Widget>[
+                    Chip(label: Text('English')),
+                    Chip(label: Text('বাংলা')),
+                    Chip(label: Text('हिन्दी')),
+                    Chip(label: Text('AI Magic')),
+                  ],
+                ),
+                const SizedBox(height: 36),
+                const SizedBox(
+                  width: 330,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      _FeatureRow(
+                        icon: Icons.auto_awesome,
+                        text:
+                            'AI Magic — fix grammar, rewrite and translate '
+                            'right inside any app',
+                      ),
+                      _FeatureRow(
+                        icon: Icons.language,
+                        text: 'English, বাংলা and हिन्दी — type the way you speak',
+                      ),
+                      _FeatureRow(
+                        icon: Icons.mic,
+                        text: 'Voice typing in English, Bengali and Hindi',
+                      ),
+                      _FeatureRow(
+                        icon: Icons.lock_outline,
+                        text:
+                            'Private by design — your keystrokes never leave '
+                            'your phone',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FeatureRow extends StatelessWidget {
+  const _FeatureRow({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Icon(Icons.auto_awesome, size: 72, color: Color(0xFF8B5CF6)),
-          const SizedBox(height: 24),
-          Text(
-            'TypeGenius AI',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'A fast multilingual keyboard with an AI writing assistant '
-            'inside — powered by your own AI Key Hub.',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          const Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
-            children: <Widget>[
-              Chip(label: Text('English')),
-              Chip(label: Text('বাংলা')),
-              Chip(label: Text('हिन्दी')),
-              Chip(label: Text('AI Magic')),
-            ],
-          ),
+          Icon(icon, size: 20),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text)),
         ],
       ),
     );

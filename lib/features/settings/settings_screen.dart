@@ -610,29 +610,69 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
 class _PrivacyPage extends StatelessWidget {
   const _PrivacyPage();
 
+  static const _commitments = <(IconData, String)>[
+    (
+      Icons.keyboard,
+      'Your typing stays on your phone. Keystrokes are never sent to AI.',
+    ),
+    (
+      Icons.auto_awesome,
+      'Text is sent to your AI Key Hub only when you explicitly tap an '
+          'AI Magic action, and only the text you chose (selection or current '
+          'field text).',
+    ),
+    (
+      Icons.lock_outline,
+      'In password fields and fields marked “no personalized learning”, '
+          'AI actions, suggestions learning and clipboard capture are disabled.',
+    ),
+    (
+      Icons.content_paste,
+      'Clipboard history is stored only on this device, is never uploaded '
+          'automatically, and can be cleared any time in Settings > Clipboard.',
+    ),
+    (
+      Icons.key,
+      'The AI Key Hub Connected App token for this build is injected at '
+          'build time (CI secret to dart-define): it is not entered in '
+          'Settings, never committed to git, and never written to logs. Like '
+          'any API-client token embedded in an app binary it can be extracted '
+          'from the APK, so the hub scopes it with a daily quota.',
+    ),
+    (
+      Icons.mic,
+      'Voice typing uses Android\'s system speech recogniser; audio is '
+          'handled by Android/Google services per your device settings.',
+    ),
+    (
+      Icons.delete_sweep,
+      'Clear local history any time: Settings > Clipboard > Clear '
+          'clipboard history.',
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: const <Widget>[
+      children: <Widget>[
         Text(
-          'TypeGenius AI privacy commitments\n\n'
-          '• Your typing stays on your phone. Keystrokes are never sent to AI.\n'
-          '• Text is sent to your AI Key Hub only when you explicitly tap an '
-          'AI Magic action, and only the text you chose (selection or current field text).\n'
-          '• In password fields and fields marked “no personalized learning”, '
-          'AI actions, suggestions learning and clipboard capture are disabled.\n'
-          '• Clipboard history is stored only on this device, is never '
-          'uploaded automatically, and can be cleared any time in Settings → Clipboard.\n'
-          '• The AI Key Hub Connected App token for this build is injected '
-          'at build time (CI secret to dart-define): it is not entered in '
-          'Settings, never committed to git, and never written to logs. '
-          'Like any API-client token embedded in an app binary it can be '
-          'extracted from the APK, so the hub scopes it with a daily quota.\n'
-          '• Voice typing uses Android\'s system speech recogniser; audio is '
-          'handled by Android/Google services per your device settings.\n'
-          '• Clear local history any time: Settings → Clipboard → Clear clipboard history.',
+          'TypeGenius AI privacy commitments',
+          style: Theme.of(context).textTheme.titleMedium,
         ),
+        const SizedBox(height: 16),
+        for (final (icon, text) in _commitments)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(icon, size: 20),
+                const SizedBox(width: 12),
+                Expanded(child: Text(text)),
+              ],
+            ),
+          ),
       ],
     );
   }

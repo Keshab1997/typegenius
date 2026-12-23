@@ -182,6 +182,7 @@ object KeyboardLayoutEngine {
         heightFactor: Float,
         numberRow: Boolean,
         isLandscape: Boolean = false,
+        oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     ): KeyboardMetrics {
         val safeDensity = density.coerceAtLeast(0.75f)
         val safeWidth = screenWidthPx.coerceAtLeast(dpToPx(240f, safeDensity))
@@ -193,10 +194,17 @@ object KeyboardLayoutEngine {
         val heightDp = safeHeight / safeDensity
 
         // On wide tablets/foldables, gently cap keyboard span so letter keys stay thumb-sized.
+        // One-handed mode narrows portrait span to ~82% anchored LEFT or RIGHT with room for dock controls.
         val maxContentDp = if (isLandscape) 720f else MAX_PHONE_KEYBOARD_WIDTH_DP
-        val contentWidthDp = min(widthDp, maxContentDp)
+        val baseContentDp = min(widthDp, maxContentDp)
+        val useOneHanded = !isLandscape && oneHandedMode != OneHandedMode.OFF && widthDp >= 320f
+        val contentWidthDp = if (useOneHanded) (baseContentDp * 0.82f).coerceAtLeast(270f) else baseContentDp
         val contentWidthPx = (contentWidthDp * safeDensity).roundToInt().coerceAtMost(safeWidth)
-        val contentLeftPx = (safeWidth - contentWidthPx) / 2
+        val contentLeftPx = when {
+            useOneHanded && oneHandedMode == OneHandedMode.LEFT -> 0
+            useOneHanded && oneHandedMode == OneHandedMode.RIGHT -> (safeWidth - contentWidthPx).coerceAtLeast(0)
+            else -> (safeWidth - contentWidthPx) / 2
+        }
 
         val sidePadDp = when {
             contentWidthDp < 350f -> 3.0f

@@ -10,6 +10,11 @@ import org.json.JSONObject
 data class ImeSettings(
     val language: String = "en",
     val bnInputMode: String = "phonetic", // "phonetic" (ABC->বাংলা) or "native" (কখ)
+    val oneHandedMode: String = "OFF", // "OFF", "LEFT", "RIGHT"
+    val keyPreview: Boolean = true,
+    val autoCap: Boolean = true,
+    val doubleSpacePeriod: Boolean = true,
+    val glideTyping: Boolean = true,
     val themeMode: String = "system",
     val accentColor: Long = 0xFF8B5CF6,
     val heightFactor: Float = 1.0f,
@@ -39,6 +44,8 @@ object ImePrefs {
     private const val RECENT_WORDS_KEY = "typegenius_recent_words"
     private const val RECENT_EMOJI_KEY = "typegenius_recent_emojis"
     private const val HABITS_KEY = "typegenius_habits_v1"
+    private const val MACROS_KEY = "typegenius_macros_v1"
+    private const val PER_APP_LANG_KEY = "typegenius_per_app_lang_v1"
     private const val SNIPPETS_JSON_KEY = "pinnedSnippets"
     private const val MAX_CLIPBOARD_ITEMS = 20
     private const val MAX_SNIPPETS = 20
@@ -59,6 +66,11 @@ object ImePrefs {
                 language = json.optString("language", "en"),
                 bnInputMode = json.optString("bnInputMode", "phonetic")
                     .takeIf { it == "phonetic" || it == "native" } ?: "phonetic",
+                oneHandedMode = json.optString("oneHandedMode", "OFF"),
+                keyPreview = json.optBoolean("keyPreview", true),
+                autoCap = json.optBoolean("autoCap", true),
+                doubleSpacePeriod = json.optBoolean("doubleSpacePeriod", true),
+                glideTyping = json.optBoolean("glideTyping", true),
                 themeMode = json.optString("themeMode", "system"),
                 accentColor = json.optLong("accentColorValue", 0xFF8B5CF6L),
                 heightFactor = json.optDouble("keyboardHeightFactor", 1.0).toFloat(),
@@ -104,6 +116,34 @@ object ImePrefs {
     fun saveBnInputMode(context: Context, mode: String) {
         val safe = if (mode == "native") "native" else "phonetic"
         updateJson(context) { it.put("bnInputMode", safe) }
+    }
+
+    fun saveOneHandedMode(context: Context, mode: String) {
+        updateJson(context) { it.put("oneHandedMode", mode) }
+    }
+
+    fun saveBoolSetting(context: Context, key: String, value: Boolean) {
+        updateJson(context) { it.put(key, value) }
+    }
+
+    fun loadMacros(context: Context): String = try {
+        prefs(context).getString(MACROS_KEY, "") ?: ""
+    } catch (_: ClassCastException) {
+        ""
+    }
+
+    fun saveMacros(context: Context, serialized: String) {
+        prefs(context).edit().putString(MACROS_KEY, serialized).apply()
+    }
+
+    fun loadPerAppLangs(context: Context): String = try {
+        prefs(context).getString(PER_APP_LANG_KEY, "") ?: ""
+    } catch (_: ClassCastException) {
+        ""
+    }
+
+    fun savePerAppLangs(context: Context, serialized: String) {
+        prefs(context).edit().putString(PER_APP_LANG_KEY, serialized).apply()
     }
 
     fun saveHeightFactor(context: Context, factor: Float) {

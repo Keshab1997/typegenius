@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.Handler
@@ -13,10 +14,12 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -26,9 +29,19 @@ import kotlin.math.roundToInt
 interface KeyListener {
     fun onKeyPressFeedback(view: View)
     fun onKeyTap(spec: KeySpec)
+    fun onEdgeKeyTap(spec: KeySpec, neighborChar: Char?) {
+        onKeyTap(spec)
+    }
     fun onAlternateSelected(text: String)
     fun onBackspaceRepeatStart()
     fun onBackspaceRepeatStop()
+    fun onCursorMove(steps: Int) {}
+    fun onSwipeDeleteStart() {}
+    fun onSwipeDeleteStep() {}
+    fun onSwipeDeleteEnd() {}
+    fun isKeyPreviewEnabled(): Boolean = true
+    fun isGlideAllowedAt(xPx: Float, yPx: Float): Boolean = false
+    fun onGlidePath(points: List<Pair<Float, Float>>) {}
 }
 
 /**
@@ -68,18 +81,33 @@ class KeyCapView(
     private var keyPressed = false
     private var longPressTriggered = false
     private var altPopup: PopupWindow? = null
+    private var previewPopup: PopupWindow? = null
     private var altItems: List<TextView> = emptyList()
     private var selectedAltIndex = -1
     private var downRawX = 0f
+    private var lastRawX = 0f
+    private var lastDownX = 0f
+    private var neighborLeft: Char? = null
+    private var neighborRight: Char? = null
+    private var cursorDragActive = false
+    private var cursorDragAccumPx = 0f
+    private var swipeDeleteActive = false
+    private var swipeDeleteAccumPx = 0f
+
+    internal fun setNeighborChars(left: Char?, right: Char?) {
+        neighborLeft = left
+        neighborRight = right
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val longPressRunnable = Runnable {
-        if (!keyPressed) return@Runnable
+        if (!keyPressed || cursorDragActive || swipeDeleteActive) return@Runnable
         if (spec.action == KeyAction.BACKSPACE) {
             longPressTriggered = true
             listener.onBackspaceRepeatStart()
         } else if (spec.alternates.isNotEmpty()) {
             longPressTriggered = true
+            dismissPreviewPopup()
             showAlternatePopup()
         }
     }
@@ -183,11 +211,24 @@ class KeyCapView(
             MotionEvent.ACTION_DOWN -> {
                 keyPressed = true
                 longPressTriggered = false
+                cursorDragActive = false
+                cursorDragAccumPx = 0f
+                swipeDeleteActive = false
+                swipeDeleteAccumPx = 0f
                 downRawX = event.rawX
+                lastRawX = event.rawX
+                lastDownX = event.x
                 invalidate()
                 animate().cancel()
                 animate().scaleX(0.955f).scaleY(0.955f).setDuration(35L).start()
                 listener.onKeyPressFeedback(this)
+
+                if (listener.isKeyPreviewEnabled() &&
+                    (spec.style == KeyStyle.LETTER || spec.style == KeyStyle.NUMBER) &&
+                    spec.label.isNotEmpty()
+                ) {
+                    showPreviewPopup()
+                }
 
                 if (spec.action == KeyAction.BACKSPACE) {
                     handler.postDelayed(longPressRunnable, 380L)
@@ -199,13 +240,61 @@ class KeyCapView(
             MotionEvent.ACTION_MOVE -> {
                 if (altPopup != null && altItems.isNotEmpty()) {
                     updateAlternateSelection(event.rawX)
-                } else if (abs(event.rawX - downRawX) > width * 1.4f || event.y < -height || event.y > height * 2f) {
+                    return true
+                }
+                val dxTotal = event.rawX - downRawX
+                val dxStep = event.rawX - lastRawX
+                lastRawX = event.rawX
+
+                // Spacebar horizontal slide -> smooth cursor control (Gboard-style)
+                if (spec.action == KeyAction.SPACE && !longPressTriggered) {
+                    val triggerPx = 11f * density
+                    val stepPx = 13f * density
+                    if (!cursorDragActive && abs(dxTotal) >= triggerPx) {
+                        cursorDragActive = true
+                        handler.removeCallbacks(longPressRunnable)
+                        cursorDragAccumPx = dxTotal
+                    }
+                    if (cursorDragActive) {
+                        cursorDragAccumPx += dxStep
+                        val steps = (cursorDragAccumPx / stepPx).toInt()
+                        if (steps != 0) {
+                            cursorDragAccumPx -= steps * stepPx
+                            listener.onCursorMove(steps)
+                        }
+                        return true
+                    }
+                }
+
+                // Backspace swipe left -> word-by-word delete with Undo chip
+                if (spec.action == KeyAction.BACKSPACE && !longPressTriggered) {
+                    val triggerPx = 18f * density
+                    val stepPx = 20f * density
+                    if (!swipeDeleteActive && dxTotal <= -triggerPx) {
+                        swipeDeleteActive = true
+                        handler.removeCallbacks(longPressRunnable)
+                        listener.onSwipeDeleteStart()
+                        swipeDeleteAccumPx = 0f
+                        listener.onSwipeDeleteStep()
+                    } else if (swipeDeleteActive) {
+                        swipeDeleteAccumPx += -dxStep
+                        if (swipeDeleteAccumPx >= stepPx) {
+                            swipeDeleteAccumPx -= stepPx
+                            listener.onSwipeDeleteStep()
+                        }
+                        return true
+                    }
+                }
+
+                if (abs(dxTotal) > width * 1.4f || event.y < -height || event.y > height * 2f) {
                     handler.removeCallbacks(longPressRunnable)
+                    dismissPreviewPopup()
                 }
                 return true
             }
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
+                dismissPreviewPopup()
                 val wasAlt = altPopup != null
                 val chosenAlt = if (wasAlt && selectedAltIndex in spec.alternates.indices) {
                     spec.alternates[selectedAltIndex]
@@ -214,20 +303,45 @@ class KeyCapView(
                 }
                 dismissAlternatePopup()
                 resetVisualState()
-                if (spec.action == KeyAction.BACKSPACE) {
-                    listener.onBackspaceRepeatStop()
-                    if (!longPressTriggered) listener.onKeyTap(spec)
-                } else if (chosenAlt != null) {
-                    listener.onAlternateSelected(chosenAlt)
-                } else if (!longPressTriggered) {
-                    listener.onKeyTap(spec)
+                when {
+                    swipeDeleteActive -> {
+                        swipeDeleteActive = false
+                        listener.onSwipeDeleteEnd()
+                    }
+                    cursorDragActive -> {
+                        cursorDragActive = false
+                    }
+                    spec.action == KeyAction.BACKSPACE -> {
+                        listener.onBackspaceRepeatStop()
+                        if (!longPressTriggered) listener.onKeyTap(spec)
+                    }
+                    chosenAlt != null -> listener.onAlternateSelected(chosenAlt)
+                    !longPressTriggered -> {
+                        // Gentle outer-22% edge bias check for English letter keys.
+                        val neighbor = if (spec.style == KeyStyle.LETTER && spec.label.length == 1 && width > 0) {
+                            when {
+                                lastDownX < width * 0.22f -> neighborLeft
+                                lastDownX > width * 0.78f -> neighborRight
+                                else -> null
+                            }
+                        } else {
+                            null
+                        }
+                        listener.onEdgeKeyTap(spec, neighbor)
+                    }
                 }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
+                dismissPreviewPopup()
                 dismissAlternatePopup()
                 resetVisualState()
+                if (swipeDeleteActive) {
+                    swipeDeleteActive = false
+                    listener.onSwipeDeleteEnd()
+                }
+                cursorDragActive = false
                 if (spec.action == KeyAction.BACKSPACE) {
                     listener.onBackspaceRepeatStop()
                 }
@@ -239,8 +353,54 @@ class KeyCapView(
 
     override fun onDetachedFromWindow() {
         handler.removeCallbacks(longPressRunnable)
+        dismissPreviewPopup()
         dismissAlternatePopup()
         super.onDetachedFromWindow()
+    }
+
+    private fun showPreviewPopup() {
+        if (!isAttachedToWindow || width <= 0 || height <= 0) return
+        dismissPreviewPopup()
+        val bubbleW = max((46 * density).roundToInt(), (width * 1.25f).roundToInt())
+        val bubbleH = max((52 * density).roundToInt(), (height * 1.08f).roundToInt())
+        val tv = TextView(context).apply {
+            text = spec.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setTextColor(palette.mainText)
+            background = KeyboardTheme.roundedRect(
+                palette.popupBg,
+                10 * density,
+                palette.popupStroke,
+                max(1, (0.75f * density).roundToInt()),
+            )
+            elevation = 8 * density
+        }
+        val popup = PopupWindow(tv, bubbleW, bubbleH, false).apply {
+            isOutsideTouchable = false
+            isTouchable = false
+        }
+        previewPopup = popup
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val desiredX = loc[0] + width / 2 - bubbleW / 2
+        val maxX = resources.displayMetrics.widthPixels - bubbleW - (4 * density).roundToInt()
+        val xOff = desiredX.coerceIn((4 * density).roundToInt(), maxX.coerceAtLeast((4 * density).roundToInt()))
+        val yOff = (loc[1] - bubbleH - (4 * density).roundToInt()).coerceAtLeast(0)
+        try {
+            popup.showAtLocation(this, Gravity.TOP or Gravity.START, xOff, yOff)
+        } catch (_: Exception) {
+            dismissPreviewPopup()
+        }
+    }
+
+    private fun dismissPreviewPopup() {
+        try {
+            previewPopup?.dismiss()
+        } catch (_: Exception) {
+        }
+        previewPopup = null
     }
 
     private fun resetVisualState() {
@@ -379,19 +539,25 @@ class KeyboardRowView(
     init {
         clipChildren = false
         clipToPadding = false
-        for (frame in rowLayout.keys) {
-            addView(
-                KeyCapView(
-                    context = context,
-                    spec = frame.spec,
-                    metrics = metrics,
-                    palette = palette,
-                    shiftActive = shiftActive,
-                    capsLock = capsLock,
-                    imeAction = imeAction,
-                    listener = listener,
-                ),
+        for ((idx, frame) in rowLayout.keys.withIndex()) {
+            val view = KeyCapView(
+                context = context,
+                spec = frame.spec,
+                metrics = metrics,
+                palette = palette,
+                shiftActive = shiftActive,
+                capsLock = capsLock,
+                imeAction = imeAction,
+                listener = listener,
             )
+            val leftChar = rowLayout.keys.getOrNull(idx - 1)?.spec?.takeIf {
+                it.style == KeyStyle.LETTER && it.label.length == 1
+            }?.label?.firstOrNull()
+            val rightChar = rowLayout.keys.getOrNull(idx + 1)?.spec?.takeIf {
+                it.style == KeyStyle.LETTER && it.label.length == 1
+            }?.label?.firstOrNull()
+            view.setNeighborChars(leftChar, rightChar)
+            addView(view)
         }
     }
 
@@ -457,5 +623,115 @@ class KeyboardRowView(
             }
         }
         return getChildAt(bestIdx)
+    }
+}
+
+/**
+ * Wraps the keyboard rows to provide lightweight Glide / Gesture Typing trail rendering
+ * and capture without interfering with normal key taps, long-presses, Spacebar cursor
+ * dragging, or Backspace swipe-delete.
+ */
+@SuppressLint("ViewConstructor")
+class GlideKeyboardContainer(
+    context: Context,
+    private val density: Float,
+    accentColor: Int,
+    private val listener: KeyListener,
+) : FrameLayout(context) {
+
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = KeyboardTheme.withAlpha(accentColor, 0xCC)
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 6f * density
+    }
+    private val trailPath = Path()
+    private val recordedPoints = ArrayList<Pair<Float, Float>>(64)
+    private var startX = 0f
+    private var startY = 0f
+    private var trackingEligible = false
+    private var gliding = false
+    private val startThresholdPx = 28f * density
+
+    init {
+        setWillNotDraw(false)
+        clipChildren = false
+        clipToPadding = false
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (gliding && !trailPath.isEmpty) {
+            canvas.drawPath(trailPath, trailPaint)
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                startX = ev.x
+                startY = ev.y
+                gliding = false
+                trailPath.reset()
+                recordedPoints.clear()
+                trackingEligible = listener.isGlideAllowedAt(ev.x, ev.y)
+                if (trackingEligible) {
+                    recordedPoints.add(ev.x to ev.y)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (trackingEligible && !gliding) {
+                    val dist = hypot(ev.x - startX, ev.y - startY)
+                    if (dist >= startThresholdPx) {
+                        gliding = true
+                        trailPath.moveTo(startX, startY)
+                        trailPath.lineTo(ev.x, ev.y)
+                        recordedPoints.add(ev.x to ev.y)
+                        invalidate()
+                        return true
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                trackingEligible = false
+            }
+        }
+        return false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!gliding) return super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val last = recordedPoints.lastOrNull()
+                if (last == null || hypot(event.x - last.first, event.y - last.second) >= 5f * density) {
+                    recordedPoints.add(event.x to event.y)
+                    trailPath.lineTo(event.x, event.y)
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val pts = recordedPoints.toList()
+                gliding = false
+                trackingEligible = false
+                trailPath.reset()
+                recordedPoints.clear()
+                invalidate()
+                listener.onGlidePath(pts)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                gliding = false
+                trackingEligible = false
+                trailPath.reset()
+                recordedPoints.clear()
+                invalidate()
+                return true
+            }
+        }
+        return true
     }
 }

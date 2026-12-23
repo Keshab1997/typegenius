@@ -142,9 +142,14 @@ object KeyboardLayoutEngine {
 
     // Standard top-row digit hints shown subtly when the number row is hidden.
     private val QWERTY_DIGITS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+    private val BN_DIGITS = listOf("১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯", "০")
+
+    // Language switcher choices shown on long-press of Globe / Space (Gboard-style).
+    val LANG_SWITCHER_ITEMS = listOf("English", "বাংলা (Abc)", "বাংলা (কখ)", "हिन्दी")
 
     private val SYMBOL_ALTS = mapOf(
-        "$" to listOf("₹", "€", "£", "¥", "¢"),
+        "$" to listOf("₹", "৳", "€", "£", "¥", "¢"),
+        "₹" to listOf("৳", "$", "€", "£", "¥"),
         "-" to listOf("–", "—", "·", "•"),
         "+" to listOf("±"),
         "/" to listOf("\\"),
@@ -438,28 +443,150 @@ object KeyboardLayoutEngine {
 
     // --------------------------------------------------------- row builders
 
-    fun numberRowSpecs(): List<KeySpec> =
-        "1234567890".map { ch ->
+    fun numberRowSpecs(languageCode: String = "en"): List<KeySpec> =
+        "1234567890".mapIndexed { idx, ch ->
             val s = ch.toString()
+            val alts = if (languageCode == "bn") {
+                listOf(BN_DIGITS[idx]) + SYMBOL_ALTS[s].orEmpty()
+            } else {
+                SYMBOL_ALTS[s].orEmpty()
+            }
             KeySpec(
                 id = "num_$s",
                 label = s,
                 style = KeyStyle.NUMBER,
-                alternates = SYMBOL_ALTS[s].orEmpty(),
+                hint = if (languageCode == "bn") BN_DIGITS[idx] else "",
+                alternates = alts,
                 contentDescription = s,
             )
         }
 
-    fun letterRow1Specs(upper: Boolean, showDigitHints: Boolean): List<KeySpec> =
+    // ----------------------------- Native Bengali (direct Bangla keys)
+
+    private fun bnKey(id: String, label: String, alts: List<String> = emptyList(), hint: String = ""): KeySpec =
+        KeySpec(
+            id = "bn_$id",
+            label = label,
+            style = KeyStyle.LETTER,
+            hint = hint,
+            alternates = alts,
+            contentDescription = label,
+        )
+
+    fun bnNativeRow1Specs(upper: Boolean, showDigitHints: Boolean): List<KeySpec> {
+        val raw: List<Pair<String, List<String>>> = if (!upper) {
+            listOf(
+                "া" to listOf("আ", "অ"),
+                "ি" to listOf("ই", "ী"),
+                "ী" to listOf("ঈ"),
+                "ু" to listOf("উ", "ূ"),
+                "ূ" to listOf("ঊ", "ঋ", "ৃ"),
+                "ে" to listOf("এ", "ৈ"),
+                "ো" to listOf("ও", "ৌ"),
+                "প" to listOf("ফ", "প্র"),
+                "র" to listOf("ড়", "ঢ়", "্র", "র্"),
+                "ক" to listOf("খ", "ক্ষ", "ক্ত"),
+            )
+        } else {
+            listOf(
+                "অ" to listOf("আ"),
+                "আ" to listOf("া"),
+                "ই" to listOf("ঈ"),
+                "ঈ" to listOf("ী"),
+                "উ" to listOf("ঊ"),
+                "ঊ" to listOf("ূ"),
+                "এ" to listOf("ঐ"),
+                "ঐ" to listOf("ৈ"),
+                "ও" to listOf("ঔ"),
+                "ঔ" to listOf("ৌ"),
+            )
+        }
+        return raw.mapIndexed { idx, (label, alts) ->
+            val digit = QWERTY_DIGITS[idx]
+            val bnDigit = BN_DIGITS[idx]
+            val mergedAlts = if (showDigitHints) listOf(digit, bnDigit) + alts else alts
+            bnKey(
+                id = "r1_${if (upper) "u" else "l"}_$idx",
+                label = label,
+                alts = mergedAlts,
+                hint = if (showDigitHints) digit else "",
+            )
+        }
+    }
+
+    fun bnNativeRow2Specs(upper: Boolean): List<KeySpec> {
+        val raw: List<Pair<String, List<String>>> = if (!upper) {
+            listOf(
+                "্" to listOf("ঁ", "ং", "ঃ", "ৎ"),
+                "ব" to listOf("ভ", "্ব"),
+                "হ" to listOf("ঃ"),
+                "গ" to listOf("ঘ"),
+                "দ" to listOf("ধ", "দ্ধ"),
+                "জ" to listOf("ঝ", "জ্ঞ"),
+                "ত" to listOf("থ", "ৎ", "ত্র"),
+                "ন" to listOf("ণ", "ঙ", "ঞ", "ন্ত"),
+                "ম" to listOf("ং", "ঁ"),
+            )
+        } else {
+            listOf(
+                "ফ" to listOf("প"),
+                "ভ" to listOf("ভ্র"),
+                "ঘ" to listOf("গ"),
+                "ধ" to listOf("দ্ধ"),
+                "ঝ" to listOf("জ্ঞ"),
+                "থ" to listOf("ত্র", "স্থ"),
+                "খ" to listOf("ক্ষ"),
+                "ছ" to listOf("চ্চ", "চ্ছ"),
+                "ঠ" to listOf("ট"),
+            )
+        }
+        return raw.mapIndexed { idx, (label, alts) ->
+            bnKey(id = "r2_${if (upper) "u" else "l"}_$idx", label = label, alts = alts)
+        }
+    }
+
+    fun bnNativeRow3MiddleSpecs(upper: Boolean): List<KeySpec> {
+        val raw: List<Pair<String, List<String>>> = if (!upper) {
+            listOf(
+                "ল" to listOf("ড়", "ঢ়"),
+                "স" to listOf("শ", "ষ", "স্ত", "স্থ"),
+                "চ" to listOf("ছ"),
+                "ট" to listOf("ঠ", "ড", "ঢ"),
+                "য" to listOf("য়", "্য"),
+                "ং" to listOf("ঃ", "ঙ", "ঞ"),
+                "ঁ" to listOf("ৎ", "ঋ", "ৃ"),
+            )
+        } else {
+            listOf(
+                "ড" to listOf("ড়"),
+                "ঢ" to listOf("ঢ়"),
+                "ণ" to listOf("ঙ", "ঞ"),
+                "শ" to listOf("শ্র"),
+                "ষ" to listOf("ক্ষ"),
+                "ৎ" to listOf("ঋ", "ৃ"),
+                "ঃ" to listOf("য়", "৳"),
+            )
+        }
+        return raw.mapIndexed { idx, (label, alts) ->
+            bnKey(id = "r3_${if (upper) "u" else "l"}_$idx", label = label, alts = alts)
+        }
+    }
+
+    fun letterRow1Specs(upper: Boolean, showDigitHints: Boolean, languageCode: String = "en"): List<KeySpec> =
         "qwertyuiop".mapIndexed { idx, ch ->
             val label = if (upper) ch.uppercase() else ch.toString()
             val digit = QWERTY_DIGITS[idx]
+            val alts = if (showDigitHints) {
+                if (languageCode == "bn") listOf(digit, BN_DIGITS[idx]) else listOf(digit)
+            } else {
+                emptyList()
+            }
             KeySpec(
                 id = "ltr_$ch",
                 label = label,
                 style = KeyStyle.LETTER,
                 hint = if (showDigitHints) digit else "",
-                alternates = if (showDigitHints) listOf(digit) else emptyList(),
+                alternates = alts,
                 contentDescription = label,
             )
         }
@@ -570,11 +697,12 @@ object KeyboardLayoutEngine {
         symbolsMode: Boolean,
         languageName: String,
         languageCode: String = "en",
+        bnNative: Boolean = false,
         adaptiveSpaceBoost: Float = 0f,
     ): List<KeySpec> = listOf(
         KeySpec(
             id = "mode_toggle",
-            label = if (symbolsMode) "ABC" else "?123",
+            label = if (symbolsMode) (if (bnNative) "কখ" else "ABC") else (if (bnNative) "?১২৩" else "?123"),
             action = KeyAction.SYMBOLS_TOGGLE,
             style = KeyStyle.SPECIAL,
             weight = WEIGHT_MODE_KEY,
@@ -586,7 +714,7 @@ object KeyboardLayoutEngine {
             action = KeyAction.CHAR,
             style = KeyStyle.PUNCT,
             weight = WEIGHT_SMALL_KEY,
-            alternates = SYMBOL_ALTS[","].orEmpty(),
+            alternates = if (languageCode == "bn") listOf("।", ";", ":", "…", "৳") else SYMBOL_ALTS[","].orEmpty(),
             contentDescription = "Comma",
         ),
         KeySpec(
@@ -605,6 +733,7 @@ object KeyboardLayoutEngine {
             style = KeyStyle.SPECIAL,
             icon = KeyIcon.GLOBE,
             weight = WEIGHT_SMALL_KEY,
+            alternates = LANG_SWITCHER_ITEMS,
             contentDescription = "Switch language",
         ),
         KeySpec(
@@ -613,20 +742,21 @@ object KeyboardLayoutEngine {
             action = KeyAction.SPACE,
             style = KeyStyle.SPACE,
             weight = WEIGHT_SPACE_KEY + adaptiveSpaceBoost.coerceIn(0f, 0.16f),
+            alternates = LANG_SWITCHER_ITEMS,
             contentDescription = "Space, $languageName",
         ),
         KeySpec(
             id = "period",
-            label = ".",
+            label = if (bnNative) "।" else ".",
             action = KeyAction.CHAR,
             style = KeyStyle.PUNCT,
             weight = WEIGHT_SMALL_KEY,
-            alternates = if (languageCode == "bn" || languageCode == "hi") {
-                listOf("।") + SYMBOL_ALTS["."].orEmpty()
-            } else {
-                SYMBOL_ALTS["."].orEmpty()
+            alternates = when {
+                bnNative -> listOf(".", ",", "?", "!", "৳", "₹", "@", "#")
+                languageCode == "bn" || languageCode == "hi" -> listOf("।") + SYMBOL_ALTS["."].orEmpty()
+                else -> SYMBOL_ALTS["."].orEmpty()
             },
-            contentDescription = "Period",
+            contentDescription = if (bnNative) "Dari" else "Period",
         ),
         KeySpec(
             id = "enter",
@@ -648,29 +778,48 @@ object KeyboardLayoutEngine {
         symbolPage: Int = 1,
         languageName: String = "English",
         languageCode: String = "en",
+        bnNative: Boolean = false,
         adaptiveSpaceBoost: Float = 0f,
     ): List<RowLayout> {
         val rows = ArrayList<RowLayout>(5)
         var y = metrics.topPadPx
+        val useBnNative = !symbols && languageCode == "bn" && bnNative
         if (!symbols) {
             if (metrics.numberRow) {
-                rows.add(layoutWeightedRow(numberRowSpecs(), metrics, metrics.numberRowHeightPx, y))
+                rows.add(layoutWeightedRow(numberRowSpecs(languageCode), metrics, metrics.numberRowHeightPx, y))
                 y += metrics.numberRowHeightPx + metrics.vGapPx
             }
-            rows.add(layoutWeightedRow(letterRow1Specs(upper, showDigitHints = !metrics.numberRow), metrics, metrics.rowHeightPx, y))
-            y += metrics.rowHeightPx + metrics.vGapPx
-            rows.add(layoutCenteredLetterRow(letterRow2Specs(upper), metrics, metrics.rowHeightPx, y))
-            y += metrics.rowHeightPx + metrics.vGapPx
-            rows.add(
-                layoutModifierRow(
-                    shiftKeySpec(active = upper, capsLock = capsLock),
-                    letterRow3MiddleSpecs(upper),
-                    backspaceKeySpec(),
-                    metrics,
-                    metrics.rowHeightPx,
-                    y,
-                ),
-            )
+            if (useBnNative) {
+                rows.add(layoutWeightedRow(bnNativeRow1Specs(upper, showDigitHints = !metrics.numberRow), metrics, metrics.rowHeightPx, y))
+                y += metrics.rowHeightPx + metrics.vGapPx
+                rows.add(layoutCenteredLetterRow(bnNativeRow2Specs(upper), metrics, metrics.rowHeightPx, y))
+                y += metrics.rowHeightPx + metrics.vGapPx
+                rows.add(
+                    layoutModifierRow(
+                        shiftKeySpec(active = upper, capsLock = capsLock),
+                        bnNativeRow3MiddleSpecs(upper),
+                        backspaceKeySpec(),
+                        metrics,
+                        metrics.rowHeightPx,
+                        y,
+                    ),
+                )
+            } else {
+                rows.add(layoutWeightedRow(letterRow1Specs(upper, showDigitHints = !metrics.numberRow, languageCode = languageCode), metrics, metrics.rowHeightPx, y))
+                y += metrics.rowHeightPx + metrics.vGapPx
+                rows.add(layoutCenteredLetterRow(letterRow2Specs(upper), metrics, metrics.rowHeightPx, y))
+                y += metrics.rowHeightPx + metrics.vGapPx
+                rows.add(
+                    layoutModifierRow(
+                        shiftKeySpec(active = upper, capsLock = capsLock),
+                        letterRow3MiddleSpecs(upper),
+                        backspaceKeySpec(),
+                        metrics,
+                        metrics.rowHeightPx,
+                        y,
+                    ),
+                )
+            }
             y += metrics.rowHeightPx + metrics.vGapPx
         } else {
             val (row1, row2, row3Pair) = if (symbolPage == 2) symbolPage2Rows() else symbolPage1Rows()
@@ -684,10 +833,36 @@ object KeyboardLayoutEngine {
             y += evenRowH + metrics.vGapPx
             rows.add(layoutModifierRow(row3Pair.first, row3Pair.second, backspaceKeySpec(), metrics, evenRowH, y))
             y += evenRowH + metrics.vGapPx
-            rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = true, languageName = languageName, languageCode = languageCode, adaptiveSpaceBoost = adaptiveSpaceBoost), metrics, lastSymH, y))
+            rows.add(
+                layoutWeightedRow(
+                    bottomRowSpecs(
+                        symbolsMode = true,
+                        languageName = languageName,
+                        languageCode = languageCode,
+                        bnNative = languageCode == "bn" && bnNative,
+                        adaptiveSpaceBoost = adaptiveSpaceBoost,
+                    ),
+                    metrics,
+                    lastSymH,
+                    y,
+                ),
+            )
             return rows
         }
-        rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = false, languageName = languageName, languageCode = languageCode, adaptiveSpaceBoost = adaptiveSpaceBoost), metrics, metrics.rowHeightPx, y))
+        rows.add(
+            layoutWeightedRow(
+                bottomRowSpecs(
+                    symbolsMode = false,
+                    languageName = languageName,
+                    languageCode = languageCode,
+                    bnNative = useBnNative,
+                    adaptiveSpaceBoost = adaptiveSpaceBoost,
+                ),
+                metrics,
+                metrics.rowHeightPx,
+                y,
+            ),
+        )
         return rows
     }
 }

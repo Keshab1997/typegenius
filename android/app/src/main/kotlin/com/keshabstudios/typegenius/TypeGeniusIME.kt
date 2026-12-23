@@ -62,6 +62,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     private var cfg: ImeSettings = ImeSettings()
     private var languageCode: String = "en"
+    private var bnInputMode: String = "phonetic" // "phonetic" (ABC->বাংলা) or "native" (কখ)
     private var shifted = false
     private var capsLock = false
     private var lastShiftTapMs = 0L
@@ -135,6 +136,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     override fun onCreateInputView(): View {
         cfg = ImePrefs.load(this)
         languageCode = cfg.language.takeIf { it in SUPPORTED_LANGS } ?: "en"
+        bnInputMode = cfg.bnInputMode
         cachedRecentWords = ImePrefs.recentWords(this).toMutableList()
         habits.restore(ImePrefs.loadHabits(this))
         refreshMetricsAndPalette()
@@ -176,6 +178,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         super.onStartInput(attribute, restarting)
         cfg = ImePrefs.load(this)
         languageCode = cfg.language.takeIf { it in SUPPORTED_LANGS } ?: "en"
+        bnInputMode = cfg.bnInputMode
         cachedRecentWords = ImePrefs.recentWords(this).toMutableList()
         sensitive = attribute?.let { isSensitive(it) } ?: false
         appContext = if (sensitive || attribute == null) {
@@ -296,7 +299,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     private fun currentUiSignature(): String {
         val dm = resources.displayMetrics
         val orient = resources.configuration.orientation
-        return "${dm.widthPixels}x${dm.heightPixels}@${dm.density}|$orient|${isDark()}|${cfg.accentColor}|${cfg.heightFactor}|${cfg.numberRow}|$languageCode"
+        return "${dm.widthPixels}x${dm.heightPixels}@${dm.density}|$orient|${isDark()}|${cfg.accentColor}|${cfg.heightFactor}|${cfg.numberRow}|$languageCode|$bnInputMode"
     }
 
     private fun refreshThemeAndGeometry(force: Boolean = false) {
@@ -326,8 +329,11 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         return info.imeOptions and EditorInfo.IME_MASK_ACTION
     }
 
+    private fun isBnNative(): Boolean = languageCode == "bn" && bnInputMode == "native"
+    private fun isBnPhonetic(): Boolean = languageCode == "bn" && bnInputMode != "native"
+
     private fun languageDisplayName(code: String): String = when (code) {
-        "bn" -> "বাংলা"
+        "bn" -> if (bnInputMode == "native") "বাংলা (কখ)" else "বাংলা (Abc)"
         "hi" -> "हिन्दी"
         else -> "English"
     }
@@ -637,12 +643,19 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     // --------------------------------------------------------- suggestions
 
+    private fun isWordChar(ch: Char): Boolean {
+        if (ch.isLetter() || ch == '\'') return true
+        val code = ch.code
+        // Bengali + Devanagari blocks including vowel signs (কার), hasanta (্), anusvara, chandrabindu.
+        return code in 0x0900..0x09FF && ch != '।' && ch != '॥'
+    }
+
     private fun wordBeforeCursor(): String {
         val text = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString() ?: return ""
         var end = text.length
         while (end > 0) {
             val ch = text[end - 1]
-            if (ch.isLetter() || ch == '\'') end-- else break
+            if (isWordChar(ch)) end-- else break
         }
         return text.substring(end)
     }
@@ -678,19 +691,47 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         var detectedEntity: SmartEntity? = null
 
         if (activeWord.isNotEmpty()) {
-            val bilingual = habits.detectBilingualHint(activeWord, languageCode)
-            if ((languageCode != "en" && currentWord.isNotEmpty()) || bilingual != null) {
+            if (isBnPhonetic() && currentWord.isNotEmpty()) {
                 isHighlightedPrimary = true
-            }
-            candidates.addAll(
-                habits.rankActiveWord(
+                // Gboard-style ABC->বাংলা: center = best Bengali conversion, side = variant/completion or raw Latin word.
+                val bnCandidates = Transliteration.candidates(activeWord, "bn")
+                bnCandidates.forEach { if (it !in candidates) candidates.add(it) }
+                if (candidates.size < 3 && activeWord !in candidates) {
+                    candidates.add(activeWord)
+                }
+            } else {
+                val bilingual = habits.detectBilingualHint(activeWord, languageCode)
+                if ((languageCode == "hi" && currentWord.isNotEmpty()) || bilingual != null) {
+                    isHighlightedPrimary = true
+                }
+                val ranked = habits.rankActiveWord(
                     word = activeWord,
-                    activeLanguage = languageCode,
+                    activeLanguage = if (isBnNative()) "en" else languageCode,
                     context = appContext,
                     includeAutocorrect = cfg.autocorrect,
                     recentWords = cachedRecentWords,
-                ),
-            )
+                )
+                if (isBnNative()) {
+                    // Use native Bengali corpus/bigrams/habits directly without Roman phonetic conversion.
+                    val nativeSugs = SuggestionCorpus.suggest(
+                        word = activeWord,
+                        language = "bn",
+                        recentWords = cachedRecentWords,
+                        includeAutocorrect = cfg.autocorrect,
+                    )
+                    for (c in habits.learnedCompletions(activeWord)) {
+                        if (c !in candidates) candidates.add(c)
+                    }
+                    for (c in nativeSugs) {
+                        if (c !in candidates) candidates.add(c)
+                    }
+                    if (candidates.isEmpty()) {
+                        candidates.addAll(SuggestionCorpus.starters("bn"))
+                    }
+                } else {
+                    candidates.addAll(ranked)
+                }
+            }
             // Surface URL/email smart actions calmly right when user types an entity.
             val before = if (activeWord.length >= 6 && (activeWord.contains('@') || activeWord.contains('.'))) {
                 activeWord
@@ -783,7 +824,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         if (SuggestionCorpus.isEmojiCandidate(replacement)) {
             // Emoji discovery appends right after the word instead of erasing it.
             val active = if (currentWord.isNotEmpty()) currentWord.toString() else wordBeforeCursor()
-            if (languageCode != "en" && currentWord.isNotEmpty()) {
+            if (languageCode != "en" && !isBnNative() && currentWord.isNotEmpty()) {
                 flushTransliteration()
             }
             val prefix = if (active.isNotEmpty()) " " else ""
@@ -906,6 +947,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             symbolPage = symbolPage,
             languageName = languageDisplayName(languageCode),
             languageCode = languageCode,
+            bnNative = isBnNative(),
             adaptiveSpaceBoost = habits.adaptiveSpaceBoost(),
         )
         val imeAction = currentImeAction()
@@ -968,11 +1010,45 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     }
 
     override fun onAlternateSelected(text: String) {
+        when (text) {
+            "English" -> {
+                switchLanguageMode("en", bnInputMode)
+                return
+            }
+            "বাংলা (Abc)" -> {
+                switchLanguageMode("bn", "phonetic")
+                return
+            }
+            "বাংলা (কখ)" -> {
+                switchLanguageMode("bn", "native")
+                return
+            }
+            "हिन्दी" -> {
+                switchLanguageMode("hi", bnInputMode)
+                return
+            }
+        }
         if (text in listOf(",", ".", "।", ";", ":", "!", "?", "…")) {
             commitSeparator(text)
         } else {
             commitLetter(text)
         }
+    }
+
+    private fun switchLanguageMode(newLang: String, newBnMode: String) {
+        languageCode = newLang
+        bnInputMode = if (newBnMode == "native") "native" else "phonetic"
+        shifted = false
+        capsLock = false
+        symbols = false
+        symbolPage = 1
+        ImePrefs.saveLanguage(this, languageCode)
+        ImePrefs.saveBnInputMode(this, bnInputMode)
+        currentWord.clear()
+        lastCommittedWord = ""
+        lastUiSignature = currentUiSignature()
+        rebuildKeyboardPanel()
+        updateSuggestions()
     }
 
     override fun onBackspaceRepeatStart() {
@@ -1030,13 +1106,17 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
         lastKeyTapMs = now
         ic.commitText(text, 1)
-        if (text.length == 1 && (text[0].isLetter() || text[0] == '\'')) {
-            val isUpper = (shifted || capsLock) && languageCode == "en"
-            currentWord.append(if (isUpper) text else text.lowercase())
+        if (text.all { isWordChar(it) } && text.isNotEmpty()) {
+            // Preserve case for English & Avro-style Bengali phonetic (`T`=ট, `D`=ড, `N`=ণ, `S`=ষ, `O`=ও, `I`=ঈ, `U`=ঊ).
+            val keepCase = (shifted || capsLock) && (languageCode == "en" || isBnPhonetic())
+            currentWord.append(if (keepCase) text else text.lowercase())
             // Resume smart suggestions cleanly when typing if the user had expanded the toolbar.
             if (userPinnedExpanded && cfg.suggestions && !sensitive) {
                 userPinnedExpanded = false
             }
+        } else if (isBnPhonetic() && text.length == 1 && text[0] in setOf(':', '^', '~', '`')) {
+            // Avro special Bengali phonetic marks (`:`=ঃ, `^`=ঁ, `~`=্, ``t` ``=ৎ).
+            currentWord.append(text)
         } else {
             currentWord.clear()
         }
@@ -1046,7 +1126,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     private fun commitSeparator(separator: String) {
         val ic = currentInputConnection ?: return
         val finishedWord = currentWord.toString()
-        val convertedWord = if (languageCode != "en" && finishedWord.isNotEmpty()) {
+        val convertedWord = if (languageCode != "en" && !isBnNative() && finishedWord.isNotEmpty()) {
             Transliteration.convert(finishedWord, languageCode)
         } else {
             finishedWord
@@ -1064,9 +1144,14 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     private fun commitEnter() {
         val ic = currentInputConnection ?: return
         val finishedWord = currentWord.toString()
+        val convertedWord = if (languageCode != "en" && !isBnNative() && finishedWord.isNotEmpty()) {
+            Transliteration.convert(finishedWord, languageCode)
+        } else {
+            finishedWord
+        }
         flushTransliteration()
-        if (!sensitive && finishedWord.isNotBlank()) {
-            rememberRecentWord(finishedWord, previousWord = lastCommittedWord)
+        if (!sensitive && convertedWord.isNotBlank()) {
+            rememberRecentWord(convertedWord, previousWord = lastCommittedWord)
         }
         lastCommittedWord = ""
         currentWord.clear()
@@ -1083,7 +1168,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     }
 
     private fun flushTransliteration() {
-        if (languageCode == "en" || currentWord.isEmpty()) return
+        if (languageCode == "en" || isBnNative() || currentWord.isEmpty()) return
         val ic = currentInputConnection ?: return
         val word = currentWord.toString()
         val converted = Transliteration.convert(word, languageCode)
@@ -1658,6 +1743,56 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
             background = KeyboardTheme.roundedRect(palette.chipBg, dp(10f).toFloat())
         }))
+
+        // 1-tap Gboard-style Bangla mode switcher: ABC->বাংলা (Phonetic) <-> কখ (Native)
+        val bnBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(metrics.contentLeftPx + dp(8f), dp(2f), metrics.contentLeftPx + dp(8f), dp(4f))
+        }
+        fun modeChip(label: String, active: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = if (active) suggestionPrimaryFont else suggestionSecondaryFont
+            setTextColor(if (active) palette.enterIconColor else palette.mainText)
+            background = KeyboardTheme.statefulRounded(
+                if (active) palette.aiAccent else palette.cardBg,
+                palette.chipPressedBg,
+                dp(12f).toFloat(),
+                if (active) palette.aiAccent else palette.dividerColor,
+                max(1, dp(0.75f)),
+            )
+            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(6f) }
+            setOnClickListener {
+                feedback(it)
+                onClick()
+            }
+        }
+        bnBar.addView(modeChip("বাংলা (Abc)", languageCode == "bn" && bnInputMode == "phonetic") {
+            switchLanguageMode("bn", "phonetic")
+            showKeyboard()
+        })
+        bnBar.addView(modeChip("বাংলা (কখ)", languageCode == "bn" && bnInputMode == "native") {
+            switchLanguageMode("bn", "native")
+            showKeyboard()
+        })
+        bnBar.addView(modeChip("English", languageCode == "en") {
+            switchLanguageMode("en", bnInputMode)
+            showKeyboard()
+        })
+        bnBar.addView(modeChip("हिन्दी", languageCode == "hi") {
+            switchLanguageMode("hi", bnInputMode)
+            showKeyboard()
+        })
+        val bnBarScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(bnBar)
+        }
+        root.addView(bnBarScroll)
 
         // Personalized shortcut bar: auto-promoted frequent phrases & emojis (1-tap insert!)
         if (!sensitive) {

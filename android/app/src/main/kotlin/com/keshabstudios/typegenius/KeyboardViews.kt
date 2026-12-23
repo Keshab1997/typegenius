@@ -268,20 +268,27 @@ class KeyCapView(
             elevation = 6 * density
         }
         val itemViews = ArrayList<TextView>(alts.size)
+        val hasWideLabels = alts.any { it.length >= 4 }
         val itemW = max((32 * density).roundToInt(), width)
         val itemH = (36 * density).roundToInt()
+        val padWideH = (10 * density).roundToInt()
         for ((idx, ch) in alts.withIndex()) {
             val tv = TextView(context).apply {
                 text = ch
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (hasWideLabels) 13f else 17f)
+                maxLines = 1
                 gravity = Gravity.CENTER
+                if (hasWideLabels) setPadding(padWideH, 0, padWideH, 0)
                 setTextColor(if (idx == 0) palette.enterIconColor else palette.mainText)
                 background = if (idx == 0) {
                     KeyboardTheme.roundedRect(palette.aiAccent, 7 * density)
                 } else {
                     null
                 }
-                layoutParams = LinearLayout.LayoutParams(itemW, itemH)
+                layoutParams = LinearLayout.LayoutParams(
+                    if (hasWideLabels) LinearLayout.LayoutParams.WRAP_CONTENT else itemW,
+                    itemH,
+                )
             }
             row.addView(tv)
             itemViews.add(tv)

@@ -9,6 +9,7 @@ import org.json.JSONObject
  *  Flutter app writes (`flutter.settings_json` in FlutterSharedPreferences). */
 data class ImeSettings(
     val language: String = "en",
+    val bnInputMode: String = "phonetic", // "phonetic" (ABC->বাংলা) or "native" (কখ)
     val themeMode: String = "system",
     val accentColor: Long = 0xFF8B5CF6,
     val heightFactor: Float = 1.0f,
@@ -56,6 +57,8 @@ object ImePrefs {
             val json = JSONObject(raw)
             ImeSettings(
                 language = json.optString("language", "en"),
+                bnInputMode = json.optString("bnInputMode", "phonetic")
+                    .takeIf { it == "phonetic" || it == "native" } ?: "phonetic",
                 themeMode = json.optString("themeMode", "system"),
                 accentColor = json.optLong("accentColorValue", 0xFF8B5CF6L),
                 heightFactor = json.optDouble("keyboardHeightFactor", 1.0).toFloat(),
@@ -96,6 +99,11 @@ object ImePrefs {
 
     fun saveLanguage(context: Context, code: String) {
         updateJson(context) { it.put("language", code) }
+    }
+
+    fun saveBnInputMode(context: Context, mode: String) {
+        val safe = if (mode == "native") "native" else "phonetic"
+        updateJson(context) { it.put("bnInputMode", safe) }
     }
 
     fun saveHeightFactor(context: Context, factor: Float) {

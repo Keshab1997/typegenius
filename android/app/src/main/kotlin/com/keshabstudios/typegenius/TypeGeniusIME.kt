@@ -921,7 +921,7 @@ class TypeGeniusIME : InputMethodService() {
         cfg = freshCfg
         if (!freshCfg.hasAiConfig) {
             aiStatusView?.text =
-                "Add your AI Key Hub URL, App ID and token in ⚙ TypeGenius settings first."
+                "AI is not configured in this build (missing build-time AI_HUB_APP_TOKEN)."
             return
         }
         val (source, hadSelection) = sourceText()

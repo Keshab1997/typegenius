@@ -124,8 +124,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Icons.auto_awesome,
           'AI settings',
           settings.hasAiConfig
-              ? settings.hubUrl
-              : 'AI Key Hub URL, App ID, token, model',
+              ? settings.effectiveHubUrl
+              : 'Build-time config · model & tier',
           SettingsPage.ai,
         ),
         tile(
@@ -429,13 +429,9 @@ class _AiSettingsPage extends StatefulWidget {
 }
 
 class _AiSettingsPageState extends State<_AiSettingsPage> {
-  late final TextEditingController _hubUrl;
-  late final TextEditingController _appId;
-  late final TextEditingController _appToken;
   late final TextEditingController _model;
   late final TextEditingController _provider;
   late String _tier;
-  bool _obscureToken = true;
   bool _busy = false;
   String _result = '';
 
@@ -443,9 +439,6 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
   void initState() {
     super.initState();
     final s = widget.settings;
-    _hubUrl = TextEditingController(text: s.hubUrl);
-    _appId = TextEditingController(text: s.appId);
-    _appToken = TextEditingController(text: s.appToken);
     _model = TextEditingController(text: s.model);
     _provider = TextEditingController(text: s.provider);
     _tier = s.tier;
@@ -453,27 +446,21 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
 
   @override
   void dispose() {
-    _hubUrl.dispose();
-    _appId.dispose();
-    _appToken.dispose();
     _model.dispose();
     _provider.dispose();
     super.dispose();
   }
 
   SettingsModel _draft() => widget.settings.copyWith(
-    hubUrl: _hubUrl.text.trim(),
-    appId: _appId.text.trim(),
-    appToken: _appToken.text.trim(),
     model: _model.text.trim().isEmpty ? 'auto' : _model.text.trim(),
     provider: _provider.text.trim(),
     tier: _tier,
   );
 
   AiKeyHubClient _clientFor(SettingsModel s) => AiKeyHubClient(
-    hubUrl: s.hubUrl,
-    appId: s.appId,
-    appToken: s.appToken,
+    hubUrl: s.effectiveHubUrl,
+    appId: s.effectiveAppId,
+    appToken: s.effectiveAppToken,
     model: s.model,
     provider: s.provider,
     tier: s.tier,
@@ -483,9 +470,7 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
     await widget.onChanged(_draft());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('AI Key Hub settings saved on this device.'),
-      ),
+      const SnackBar(content: Text('AI settings saved on this device.')),
     );
   }
 
@@ -499,9 +484,7 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _result = ok
-          ? 'Hub warm ping succeeded — endpoint reachable.'
-          : 'Hub warm ping failed. Check the Hub URL and your connection.';
+      _result = ok ? 'Hub warm ping succeeded — endpoint reachable.' : 'Hub warm ping failed. Check the build configuration and connection.';
     });
   }
 
@@ -539,55 +522,25 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = widget.settings;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
         const Text(
-          'TypeGenius sends requests only when you tap an AI Magic action. '
-          'It calls your existing AI Key Hub gateway '
-          '(POST /functions/v1/ai-chat) with your Connected App credentials. '
-          'No provider keys are built into the app.',
+          'AI is configured at build time — this build talks to your '
+          'AI Key Hub gateway (POST /functions/v1/ai-chat) as the '
+          '"typegenius" Connected App. Credentials are not stored in '
+          'Settings and are never typed in by hand. A build made '
+          'without the AI_HUB_APP_TOKEN define has AI disabled.',
+        ),
+        const SizedBox(height: 12),
+        Text(
+          settings.hasAiConfig
+              ? 'Status: configured in this build (${settings.effectiveAppId})'
+              : 'Status: not configured in this build',
+          style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 16),
-        TextField(
-          controller: _hubUrl,
-          decoration: const InputDecoration(
-            labelText: 'AI Key Hub URL',
-            hintText: 'https://your-project.supabase.co',
-            border: OutlineInputBorder(),
-          ),
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _appId,
-          decoration: const InputDecoration(
-            labelText: 'App ID (Connected App)',
-            border: OutlineInputBorder(),
-          ),
-          autocorrect: false,
-          enableSuggestions: false,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _appToken,
-          obscureText: _obscureToken,
-          decoration: InputDecoration(
-            labelText: 'App token',
-            border: const OutlineInputBorder(),
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureToken ? Icons.visibility : Icons.visibility_off,
-              ),
-              onPressed: () => setState(() => _obscureToken = !_obscureToken),
-            ),
-          ),
-          autocorrect: false,
-          enableSuggestions: false,
-        ),
-        const SizedBox(height: 12),
         TextField(
           controller: _model,
           decoration: const InputDecoration(
@@ -667,9 +620,11 @@ class _PrivacyPage extends StatelessWidget {
           'AI actions, suggestions learning and clipboard capture are disabled.\n'
           '• Clipboard history is stored only on this device, is never '
           'uploaded automatically, and can be cleared any time in Settings → Clipboard.\n'
-          '• Your AI Key Hub App token is stored only in this app\'s private '
-          'storage on the device. It is never hardcoded in the app, never '
-          'committed to git, and never written to logs.\n'
+          '• The AI Key Hub Connected App token for this build is injected '
+          'at build time (CI secret to dart-define): it is not entered in '
+          'Settings, never committed to git, and never written to logs. '
+          'Like any API-client token embedded in an app binary it can be '
+          'extracted from the APK, so the hub scopes it with a daily quota.\n'
           '• Voice typing uses Android\'s system speech recogniser; audio is '
           'handled by Android/Google services per your device settings.\n'
           '• Clear local history any time: Settings → Clipboard → Clear clipboard history.',
@@ -694,8 +649,8 @@ class _AboutPage extends StatelessWidget {
         Text(
           'Flutter settings app + native Kotlin InputMethodService keyboard. '
           'AI features run through your existing AI Key Hub gateway '
-          '(POST /functions/v1/ai-chat) using your own Connected App '
-          'credentials — no provider keys are built into the app.',
+          '(POST /functions/v1/ai-chat) using the Connected App baked '
+          'into this build at compile time \u2014 no provider keys in source.',
         ),
         SizedBox(height: 8),
         Text('Languages: English · বাংলা · हिन्दी'),

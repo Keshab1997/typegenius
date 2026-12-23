@@ -56,6 +56,25 @@ void main() {
     expect(AppLanguage.hindi.next, AppLanguage.english);
   });
 
+  test('effective AI config falls back to build-time defaults', () {
+    const s = SettingsModel();
+    expect(s.effectiveHubUrl, 'https://ai-key-hub-pi.vercel.app');
+    expect(s.effectiveAppId, 'typegenius');
+    // No AI_HUB_APP_TOKEN dart-define in tests: token stays empty.
+    expect(s.effectiveAppToken, '');
+    expect(s.hasAiConfig, isFalse);
+  });
+
+  test('stored hub URL wins over the default when set', () {
+    const s = SettingsModel(hubUrl: 'https://custom.example', appToken: 'tok');
+    expect(s.effectiveHubUrl, 'https://custom.example');
+    expect(s.effectiveAppId, 'typegenius');
+    expect(s.hasAiConfig, isTrue);
+    final materialised = s.withEffectiveAiDefaults();
+    expect(materialised.appId, 'typegenius');
+    expect(materialised.appToken, 'tok');
+  });
+
   test('in-memory repository round-trips', () async {
     final repo = InMemorySettingsRepository();
     await repo.save(const SettingsModel(aiUsageCount: 3));

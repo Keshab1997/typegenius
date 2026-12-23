@@ -400,8 +400,10 @@ Android keyboard app.
 
 1. **Never commit secrets**: no provider keys, no Connected App tokens,
    `key.properties`, `*.jks`, `*.keystore`, `google-services.json`, `*.pem`.
-   Users paste their own AI Key Hub URL/App ID/token in the app; it lives
-   only in app-private storage on their device.
+   The Connected App token is build-time config only
+   (`AI_HUB_APP_TOKEN` dart-define from the repo CI secret): never commit
+   it, never put it in the Settings UI, never log it. Hub URL + App ID
+   defaults live in `lib/core/ai/ai_hub_defaults.dart`.
 2. **Never log user text or tokens.** Errors must use the hub's real codes
    mapped to plain language (see `lib/core/ai/ai_key_hub_client.dart`).
 3. **Privacy is a feature**: keystrokes never leave the device. AI runs only

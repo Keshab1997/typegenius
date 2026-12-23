@@ -44,8 +44,11 @@ void main() {
     expect(find.text('AI settings'), findsOneWidget);
     await tester.tap(find.text('AI settings'));
     await tester.pumpAndSettle();
-    expect(find.text('AI Key Hub URL'), findsOneWidget);
-    expect(find.text('App token'), findsOneWidget);
+    // Credentials are build-time config, never Settings fields.
+    expect(find.text('App token'), findsNothing);
+    expect(find.text('AI Key Hub URL'), findsNothing);
+    expect(find.textContaining('configured at build time'), findsOneWidget);
+    expect(find.text('Model'), findsOneWidget);
     expect(find.byType(TextField), findsWidgets);
   });
 }

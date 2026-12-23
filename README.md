@@ -103,7 +103,7 @@ writes and Dart reads back (`flutter.clipboardHistory`).
   language → theme; never switches the default keyboard silently), dashboard
   (IME enabled/selected status, language, model, tier, on-device AI usage
   count), and functioning pages for Languages, Appearance (theme preview,
-  accent, height slider), AI settings (Hub URL, App ID, token, model,
+  accent, height slider), AI settings (build-time status, model,
   provider, tier + warm-ping test + Fix-Grammar sample test), Typing,
   Clipboard (with clear), Voice, Privacy, About.
 - **Privacy** (see `PRIVACY.md`): keystrokes never sent anywhere; AI only on
@@ -142,12 +142,17 @@ cd typegenius
 flutter pub get
 flutter analyze && flutter test
 flutter build apk --debug        # or: flutter run
+# AI-enabled build (token from your Connected App; never commit it):
+flutter build apk --release --dart-define=AI_HUB_APP_TOKEN=<your-token>
 ```
 
 Then: open the app → onboarding → *Open keyboard settings* → enable
-**TypeGenius AI** → *Choose keyboard* → select it. In the app's
-**AI settings**, paste your AI Key Hub URL + Connected App ID/token (from the
-`ai_key_hub` admin dashboard), pick model/tier, and tap *Test connection*.
+**TypeGenius AI** → *Choose keyboard* → select it. AI is configured at
+build time: the hub URL (permanent proxy) and Connected App ID default in
+code, and the app token arrives via the `AI_HUB_APP_TOKEN` dart-define /
+CI secret (see below) — nothing to type into Settings. Model/tier can be
+adjusted in the app's **AI settings**, and *Test connection* verifies the
+build's credentials against the hub.
 
 > No secrets are committed here. `local.properties`, `key.properties`,
 > `*.jks/*.keystore` and `google-services.json` are git-ignored by template.
@@ -179,6 +184,11 @@ Actions — add them there, never in git):
   — signed builds (`manual-build`, `publish-release`); see flutter-builder's
   `docs/ANDROID_SIGNING.md`. Without them, use the debug-signed APK from a
   manual build run.
+- `AI_HUB_APP_TOKEN` — **required for AI to work in distributed builds**:
+  the TypeGenius Connected App token, injected as a dart-define by
+  `manual-build.yml` / `publish-release.yml`. Add it under repo Settings →
+  Secrets (never in git or the app's Settings UI). Builds without it still
+  succeed; AI is simply disabled in them.
 - `AI_HUB_GIT_READ_TOKEN` — optional; only for private git Dart dependencies
   (TypeGenius has none today).
 - Google Play upload (optional, in `publish-release`) additionally needs the

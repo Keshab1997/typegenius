@@ -48,7 +48,7 @@ const SettingsModel _demoSettings = SettingsModel(
   onboardingDone: true,
   language: AppLanguage.bengali,
   hubUrl: 'https://your-project.supabase.co',
-  appId: 'typegenius-app',
+  appId: 'typegenius',
   appToken: '••••••••••••',
   model: 'hub/speed',
   tier: 'fast',

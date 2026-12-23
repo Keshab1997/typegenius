@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/ai_hub_defaults.dart';
+
 /// Languages TypeGenius can type / translate between.
 enum AppLanguage {
   english('en', 'English', 'English', 'en_US'),
@@ -41,9 +43,10 @@ class SettingsModel {
     this.autocorrect = true,
     this.clipboardHistoryEnabled = true,
     this.onboardingDone = false,
-    // AI Key Hub (Connected App) configuration. Empty by default: the user
-    // pastes their own hub URL / app id / app token in AI settings. Nothing
-    // is ever hardcoded or committed.
+    // AI Key Hub (Connected App) configuration materialised from the
+    // build-time defaults (see AiHubDefaults) at load. Users never type
+    // credentials into Settings; the token comes from a dart-define /
+    // CI secret and is never committed to git.
     this.hubUrl = '',
     this.appId = '',
     this.appToken = '',
@@ -78,10 +81,36 @@ class SettingsModel {
   final String lastAiModel;
   final List<String> clipboardHistory;
 
+  /// Build-time token wins over any stored value so rotating the CI
+  /// secret takes effect with the next build; URL/App ID fall back to
+  /// the stored value when the user build set none.
+  String get effectiveHubUrl {
+    final stored = hubUrl.trim();
+    return stored.isNotEmpty ? stored : AiHubDefaults.hubUrl;
+  }
+
+  String get effectiveAppId {
+    final stored = appId.trim();
+    return stored.isNotEmpty ? stored : AiHubDefaults.appId;
+  }
+
+  String get effectiveAppToken {
+    final define = AiHubDefaults.appToken.trim();
+    return define.isNotEmpty ? define : appToken.trim();
+  }
+
   bool get hasAiConfig =>
-      hubUrl.trim().isNotEmpty &&
-      appId.trim().isNotEmpty &&
-      appToken.trim().isNotEmpty;
+      effectiveHubUrl.isNotEmpty &&
+      effectiveAppId.isNotEmpty &&
+      effectiveAppToken.isNotEmpty;
+
+  /// Copy with the effective AI config materialised, so the JSON blob
+  /// (which the native IME reads) always carries the build's values.
+  SettingsModel withEffectiveAiDefaults() => copyWith(
+    hubUrl: effectiveHubUrl,
+    appId: effectiveAppId,
+    appToken: effectiveAppToken,
+  );
 
   SettingsModel copyWith({
     AppLanguage? language,

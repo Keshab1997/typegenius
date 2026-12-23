@@ -167,8 +167,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 title: const Text('AI settings'),
                 subtitle: Text(
                   settings.hasAiConfig
-                      ? settings.hubUrl
-                      : 'Add your AI Key Hub credentials',
+                      ? settings.effectiveHubUrl
+                      : 'AI not configured in this build',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _openSettings(SettingsPage.ai),

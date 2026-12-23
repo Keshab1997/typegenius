@@ -22,7 +22,9 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
   Future<SettingsModel> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
-    if (raw == null || raw.isEmpty) return const SettingsModel();
+    if (raw == null || raw.isEmpty) {
+      return const SettingsModel().withEffectiveAiDefaults();
+    }
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
@@ -31,10 +33,12 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
         // `flutter.clipboardHistory` string-set; merge it in so the
         // settings screen shows what the keyboard actually saved.
         final history = prefs.getStringList('clipboardHistory');
-        if (history != null) {
-          return model.copyWith(clipboardHistory: history);
-        }
-        return model;
+        final merged = history != null
+            ? model.copyWith(clipboardHistory: history)
+            : model;
+        // Materialise build-time AI defaults (hub URL/App ID/token from
+        // dart-defines) so the IME reads the same values from the JSON.
+        return merged.withEffectiveAiDefaults();
       }
     } catch (_) {
       // Corrupt prefs fall back to defaults rather than crashing the app.

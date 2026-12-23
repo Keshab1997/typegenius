@@ -22,15 +22,18 @@ default is: **nothing leaves your phone unless you explicitly ask for it.**
 Only when you tap an AI Magic action button:
 
 1. The keyboard takes your current text selection (or the current line).
-2. That text, and only that text, is sent over HTTPS to **your own** AI Key
-   Hub gateway (`POST /functions/v1/ai-chat`) using **your own** Connected
-   App credentials (App ID + token you paste into Settings → AI settings).
+2. That text, and only that text, is sent over HTTPS to the AI Key Hub
+   gateway (`POST /functions/v1/ai-chat`) using the Connected App
+   credentials baked into this build at compile time (App ID `typegenius`;
+   token injected from a CI secret — it is not entered in Settings).
 3. The result is shown as a preview. Nothing in your text field changes
    until you tap **Insert**. **Copy**, **Retry** and **Undo** are separate
    explicit actions.
 
-Your App token is stored only in this app's private storage on your device
-(Android app sandbox). It is never committed to git and never written to logs.
+The build-time App token is embedded in the app binary (like any
+client-side API token it can be extracted from the APK, so the hub scopes
+the Connected App with a daily quota). It is never committed to git,
+never entered or stored via Settings, and never written to logs.
 AI Key Hub's operator (you, if you self-host it) handles that text under the
 hub's own policies for the providers you configured there.
 
@@ -55,8 +58,9 @@ AI Key Hub.
 - Turn off suggestions, autocorrect, number row, haptics, sound or clipboard
   history in Settings → Typing / Clipboard.
 - Clear clipboard history any time (Settings → Clipboard).
-- Remove AI credentials any time (clear the fields in Settings → AI settings
-  and save).
+- AI credentials are build-time configuration, not app data: they are
+  rotated by issuing a new build with a new token (hub-side), not from
+  Settings.
 - Uninstalling the app removes all local data above.
 
 ## Contact

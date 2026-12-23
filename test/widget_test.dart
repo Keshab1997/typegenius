@@ -26,7 +26,34 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Try your keyboard'), findsOneWidget);
     expect(find.textContaining('AI actions used'), findsOneWidget);
+  });
+
+  testWidgets('clipboard item can be deleted individually in settings', (
+    tester,
+  ) async {
+    final repo = InMemorySettingsRepository(
+      const SettingsModel(
+        onboardingDone: true,
+        clipboardHistory: <String>['alpha clip', 'beta clip'],
+      ),
+    );
+    await tester.pumpWidget(
+      TypeGeniusApp(repository: repo, initialSettings: repo.value),
+    );
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clipboard'));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha clip'), findsOneWidget);
+    expect(find.text('beta clip'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete clip').first);
+    await tester.pumpAndSettle();
+    expect(find.text('alpha clip'), findsNothing);
+    expect(find.text('beta clip'), findsOneWidget);
+    expect(repo.value.clipboardHistory, <String>['beta clip']);
   });
 
   testWidgets('settings AI page can be opened from quick settings', (

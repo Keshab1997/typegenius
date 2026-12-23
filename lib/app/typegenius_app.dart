@@ -23,18 +23,38 @@ class TypeGeniusApp extends StatefulWidget {
   State<TypeGeniusApp> createState() => _TypeGeniusAppState();
 }
 
-class _TypeGeniusAppState extends State<TypeGeniusApp> {
+class _TypeGeniusAppState extends State<TypeGeniusApp>
+    with WidgetsBindingObserver {
   SettingsModel? _settings;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _settings = widget.initialSettings;
     if (_settings == null) {
-      widget.repository.load().then((loaded) {
-        if (mounted) setState(() => _settings = loaded);
-      });
+      _reloadSettings();
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Pick up changes written by the native IME (language switch, height,
+    // number row, clipboard clips, AI usage counter) when returning to app.
+    if (state == AppLifecycleState.resumed) {
+      _reloadSettings();
+    }
+  }
+
+  Future<void> _reloadSettings() async {
+    final loaded = await widget.repository.load();
+    if (mounted) setState(() => _settings = loaded);
   }
 
   Future<void> _update(SettingsModel next) async {
@@ -66,6 +86,7 @@ class _TypeGeniusAppState extends State<TypeGeniusApp> {
           : HomeScreen(
               settings: settings,
               onChanged: _update,
+              onReload: _reloadSettings,
               imeBridge: widget.imeBridge,
             ),
     );

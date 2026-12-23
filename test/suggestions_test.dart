@@ -26,7 +26,16 @@ void main() {
       'tomorrow',
     );
     expect(engine.autocorrect('the', language: AppLanguage.english), isNull);
+    expect(engine.autocorrect('The', language: AppLanguage.english), isNull);
     expect(engine.autocorrect('zzqqx', language: AppLanguage.english), isNull);
     expect(engine.autocorrect('hi', language: AppLanguage.english), isNull);
+  });
+
+  test('bigram next-word prediction is case-insensitive', () {
+    expect(engine.suggest('I', language: AppLanguage.english), contains('am'));
+    expect(
+      engine.suggest('Thank', language: AppLanguage.english),
+      contains('you'),
+    );
   });
 }

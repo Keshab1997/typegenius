@@ -566,7 +566,11 @@ object KeyboardLayoutEngine {
         return Triple(row1, row2, leftMod to row3Mid)
     }
 
-    fun bottomRowSpecs(symbolsMode: Boolean, languageName: String): List<KeySpec> = listOf(
+    fun bottomRowSpecs(
+        symbolsMode: Boolean,
+        languageName: String,
+        languageCode: String = "en",
+    ): List<KeySpec> = listOf(
         KeySpec(
             id = "mode_toggle",
             label = if (symbolsMode) "ABC" else "?123",
@@ -616,7 +620,11 @@ object KeyboardLayoutEngine {
             action = KeyAction.CHAR,
             style = KeyStyle.PUNCT,
             weight = WEIGHT_SMALL_KEY,
-            alternates = SYMBOL_ALTS["."].orEmpty(),
+            alternates = if (languageCode == "bn" || languageCode == "hi") {
+                listOf("।") + SYMBOL_ALTS["."].orEmpty()
+            } else {
+                SYMBOL_ALTS["."].orEmpty()
+            },
             contentDescription = "Period",
         ),
         KeySpec(
@@ -638,6 +646,7 @@ object KeyboardLayoutEngine {
         symbols: Boolean = false,
         symbolPage: Int = 1,
         languageName: String = "English",
+        languageCode: String = "en",
     ): List<RowLayout> {
         val rows = ArrayList<RowLayout>(5)
         var y = metrics.topPadPx
@@ -673,10 +682,10 @@ object KeyboardLayoutEngine {
             y += evenRowH + metrics.vGapPx
             rows.add(layoutModifierRow(row3Pair.first, row3Pair.second, backspaceKeySpec(), metrics, evenRowH, y))
             y += evenRowH + metrics.vGapPx
-            rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = true, languageName = languageName), metrics, lastSymH, y))
+            rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = true, languageName = languageName, languageCode = languageCode), metrics, lastSymH, y))
             return rows
         }
-        rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = false, languageName = languageName), metrics, metrics.rowHeightPx, y))
+        rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = false, languageName = languageName, languageCode = languageCode), metrics, metrics.rowHeightPx, y))
         return rows
     }
 }

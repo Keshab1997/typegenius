@@ -22,6 +22,8 @@ jobs:
       flutter-channel: stable
       build-apk: ${{ inputs.format == 'apk' }}
       build-aab: ${{ inputs.format == 'aab' }}
+      dart-defines: |
+        AI_HUB_APP_TOKEN=${{ secrets.AI_HUB_APP_TOKEN }}
       artifact-retention-days: 14
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

@@ -11,8 +11,10 @@ abstract class SettingsRepository {
 
 /// Persists settings as a single JSON string in SharedPreferences.
 ///
-/// The native IME reads `flutter.settings_json` from the same
-/// FlutterSharedPreferences file, so Dart and Kotlin always agree.
+/// The native IME reads `flutter.settings_json` (including the ordered
+/// `clipboardHistory` JSON array) from the same FlutterSharedPreferences
+/// file, so Dart and Kotlin always agree without StringSet/String type
+/// mismatches.
 /// The app token lives only in this app-private file on the device —
 /// it is never committed to git and never logged.
 class SharedPreferencesSettingsRepository implements SettingsRepository {
@@ -29,13 +31,19 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
         final model = SettingsModel.fromJson(decoded);
-        // The IME stores clipboard history under the native
-        // `flutter.clipboardHistory` string-set; merge it in so the
-        // settings screen shows what the keyboard actually saved.
-        final history = prefs.getStringList('clipboardHistory');
-        final merged = history != null
-            ? model.copyWith(clipboardHistory: history)
-            : model;
+        var merged = model;
+        // One-time safe fallback if an older build stored clipboardHistory
+        // via setStringList outside settings_json.
+        if (model.clipboardHistory.isEmpty) {
+          try {
+            final legacy = prefs.getStringList('clipboardHistory');
+            if (legacy != null && legacy.isNotEmpty) {
+              merged = model.copyWith(clipboardHistory: legacy);
+            }
+          } catch (_) {
+            // Ignore legacy incompatible preference types.
+          }
+        }
         // Materialise build-time AI defaults (hub URL/App ID/token from
         // dart-defines) so the IME reads the same values from the JSON.
         return merged.withEffectiveAiDefaults();
@@ -43,14 +51,15 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
     } catch (_) {
       // Corrupt prefs fall back to defaults rather than crashing the app.
     }
-    return const SettingsModel();
+    return const SettingsModel().withEffectiveAiDefaults();
   }
 
   @override
   Future<void> save(SettingsModel settings) async {
     final prefs = await SharedPreferences.getInstance();
+    // Keep clipboardHistory inside settings_json so Kotlin reads the exact
+    // same ordered JSON array without ClassCastException.
     await prefs.setString(_key, jsonEncode(settings.toJson()));
-    await prefs.setStringList('clipboardHistory', settings.clipboardHistory);
   }
 }
 

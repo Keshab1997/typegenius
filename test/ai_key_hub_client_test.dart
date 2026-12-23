@@ -211,5 +211,40 @@ void main() {
         expect(e.toString(), isNot(contains('top-secret-token')));
       }
     });
+
+    test('lowercase hub error aliases map retryability consistently', () {
+      expect(
+        const AiHubException(
+          code: 'invalid_api_key',
+          message: '',
+          statusCode: 401,
+        ).isRetryable,
+        isFalse,
+      );
+      expect(
+        const AiHubException(
+          code: 'app_disabled',
+          message: '',
+          statusCode: 403,
+        ).isRetryable,
+        isFalse,
+      );
+      expect(
+        const AiHubException(
+          code: 'app_quota_exceeded',
+          message: '',
+          statusCode: 429,
+        ).isRetryable,
+        isFalse,
+      );
+      expect(
+        const AiHubException(
+          code: 'all_providers_failed',
+          message: '',
+          statusCode: 503,
+        ).isRetryable,
+        isTrue,
+      );
+    });
   });
 }

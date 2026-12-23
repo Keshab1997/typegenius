@@ -190,7 +190,17 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        currentWord.clear()
+        // Preserve active composing word across our own commitText() cursor updates so
+        // Bengali/Hindi transliteration actually flushes on Space/punctuation. Clear only
+        // when text is selected or the cursor jumped away from the tracked word.
+        if (newSelStart != newSelEnd) {
+            currentWord.clear()
+        } else if (currentWord.isNotEmpty()) {
+            val before = wordBeforeCursor()
+            if (!before.endsWith(currentWord.toString(), ignoreCase = true)) {
+                currentWord.clear()
+            }
+        }
         updateSuggestions()
     }
 
@@ -201,6 +211,8 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     override fun onDestroy() {
         stopDeleteRepeat()
+        mainHandler.removeCallbacksAndMessages(null)
+        deleteHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         speechRecognizer = null
         super.onDestroy()
@@ -556,7 +568,12 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             candidates.add(Transliteration.convert(currentWord.toString(), languageCode))
         }
         val word = wordBeforeCursor()
-        for (candidate in SuggestionCorpus.suggest(word, languageCode, ImePrefs.recentWords(this))) {
+        for (candidate in SuggestionCorpus.suggest(
+            word = word,
+            language = languageCode,
+            recentWords = ImePrefs.recentWords(this),
+            includeAutocorrect = cfg.autocorrect,
+        )) {
             if (candidate !in candidates) candidates.add(candidate)
         }
         activeSuggestions = candidates.take(3)
@@ -650,6 +667,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             symbols = symbols,
             symbolPage = symbolPage,
             languageName = languageDisplayName(languageCode),
+            languageCode = languageCode,
         )
         val imeAction = currentImeAction()
         for ((index, rowLayout) in rows.withIndex()) {
@@ -711,7 +729,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     }
 
     override fun onAlternateSelected(text: String) {
-        if (text in listOf(",", ".", ";", ":", "!", "?", "…")) {
+        if (text in listOf(",", ".", "।", ";", ":", "!", "?", "…")) {
             commitSeparator(text)
         } else {
             commitLetter(text)
@@ -1114,7 +1132,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                             palette.dividerColor,
                             max(1, dp(0.75f)),
                         )
-                        setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                        setPadding(dp(12f), dp(8f), dp(4f), dp(8f))
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1142,6 +1160,29 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        },
+                    )
+                    card.addView(
+                        TextView(this).apply {
+                            text = "×"
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                            setTextColor(palette.secondaryText)
+                            gravity = Gravity.CENTER
+                            contentDescription = "Delete clip"
+                            background = KeyboardTheme.statefulRounded(
+                                Color.TRANSPARENT,
+                                palette.iconRippleBg,
+                                dp(16f).toFloat(),
+                            )
+                            layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).apply {
+                                marginStart = dp(4f)
+                            }
+                            setOnClickListener {
+                                feedback(it)
+                                val updated = history.filterNot { entry -> entry == item }
+                                ImePrefs.saveClipboardHistory(this@TypeGeniusIME, updated)
+                                openClipboardPanel(animate = false)
+                            }
                         },
                     )
                     list.addView(card)
@@ -1687,12 +1728,16 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
-        Toast.makeText(this, "Listening… speak now", Toast.LENGTH_SHORT).show()
-        recognizer.startListening(intent)
+        try {
+            Toast.makeText(this, "Listening… speak now", Toast.LENGTH_SHORT).show()
+            recognizer.startListening(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not start voice recognition on this device.", Toast.LENGTH_LONG).show()
+        }
     }
 
     companion object {
         private val SUPPORTED_LANGS = setOf("en", "bn", "hi")
-        private val PUNCT_SEPARATORS = setOf(",", ".", "!", "?", ";", ":")
+        private val PUNCT_SEPARATORS = setOf(",", ".", "।", "!", "?", ";", ":")
     }
 }

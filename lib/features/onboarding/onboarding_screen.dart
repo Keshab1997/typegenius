@@ -20,6 +20,8 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
+  static const int _pageCount = 4;
+
   final PageController _pages = PageController();
   AppLanguage _language = AppLanguage.english;
   ThemeMode _themeMode = ThemeMode.system;
@@ -50,6 +52,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -59,12 +62,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 controller: _pages,
                 onPageChanged: (i) => setState(() => _page = i),
                 children: <Widget>[
-                  _WelcomePage(onNext: _next),
-                  _EnablePage(imeBridge: widget.imeBridge, onNext: _next),
+                  const _WelcomePage(),
+                  _EnablePage(imeBridge: widget.imeBridge),
                   _LanguagePage(
                     value: _language,
                     onChanged: (v) => setState(() => _language = v),
-                    onNext: _next,
                   ),
                   _ThemePage(
                     value: _themeMode,
@@ -74,14 +76,35 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
               child: Row(
                 children: <Widget>[
                   TextButton(onPressed: _finish, child: const Text('Skip')),
-                  const Spacer(),
+                  Expanded(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        for (var i = 0; i < _pageCount; i++)
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            width: i == _page ? 20 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: i == _page
+                                  ? scheme.primary
+                                  : scheme.outlineVariant,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   FilledButton(
-                    onPressed: _page == 3 ? _finish : _next,
-                    child: Text(_page == 3 ? 'Get started' : 'Continue'),
+                    onPressed: _page == _pageCount - 1 ? _finish : _next,
+                    child: Text(
+                      _page == _pageCount - 1 ? 'Get started' : 'Continue',
+                    ),
                   ),
                 ],
               ),
@@ -101,41 +124,56 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 }
 
 class _WelcomePage extends StatelessWidget {
-  const _WelcomePage({required this.onNext});
-  final VoidCallback onNext;
+  const _WelcomePage();
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.all(28),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight - 64),
+            constraints: BoxConstraints(
+              minHeight: (constraints.maxHeight - 56).clamp(0, double.infinity),
+            ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                const Icon(
-                  Icons.auto_awesome,
-                  size: 72,
-                  color: Color(0xFF8B5CF6),
+                Container(
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: scheme.primary.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.auto_awesome,
+                    size: 46,
+                    color: scheme.primary,
+                  ),
                 ),
                 const SizedBox(height: 24),
                 Text(
                   'TypeGenius AI',
-                  style: Theme.of(context).textTheme.headlineMedium,
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 12),
-                const Text(
+                const SizedBox(height: 10),
+                Text(
                   'A fast multilingual keyboard with an AI writing assistant '
                   'inside — powered by your own AI Key Hub.',
                   textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 const Wrap(
                   alignment: WrapAlignment.center,
-                  spacing: 10,
-                  runSpacing: 10,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: <Widget>[
                     Chip(label: Text('English')),
                     Chip(label: Text('বাংলা')),
@@ -143,33 +181,35 @@ class _WelcomePage extends StatelessWidget {
                     Chip(label: Text('AI Magic')),
                   ],
                 ),
-                const SizedBox(height: 36),
-                const SizedBox(
-                  width: 330,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      _FeatureRow(
-                        icon: Icons.auto_awesome,
-                        text:
-                            'AI Magic — fix grammar, rewrite and translate '
-                            'right inside any app',
-                      ),
-                      _FeatureRow(
-                        icon: Icons.language,
-                        text: 'English, বাংলা and हिन्दी — type the way you speak',
-                      ),
-                      _FeatureRow(
-                        icon: Icons.mic,
-                        text: 'Voice typing in English, Bengali and Hindi',
-                      ),
-                      _FeatureRow(
-                        icon: Icons.lock_outline,
-                        text:
-                            'Private by design — your keystrokes never leave '
-                            'your phone',
-                      ),
-                    ],
+                const SizedBox(height: 28),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: const <Widget>[
+                        _FeatureRow(
+                          icon: Icons.auto_awesome,
+                          text:
+                              'AI Magic — fix grammar, rewrite and translate '
+                              'right inside any app',
+                        ),
+                        _FeatureRow(
+                          icon: Icons.language,
+                          text: 'English, বাংলা and हिन्दी — type the way you speak',
+                        ),
+                        _FeatureRow(
+                          icon: Icons.mic,
+                          text: 'Voice typing in English, Bengali and Hindi',
+                        ),
+                        _FeatureRow(
+                          icon: Icons.lock_outline,
+                          text:
+                              'Private by design — your keystrokes never leave '
+                              'your phone',
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -189,98 +229,223 @@ class _FeatureRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Icon(icon, size: 20),
+          Icon(icon, size: 19, color: scheme.primary),
           const SizedBox(width: 12),
-          Expanded(child: Text(text)),
+          Expanded(child: Text(text, style: const TextStyle(height: 1.35))),
         ],
       ),
     );
   }
 }
 
-class _EnablePage extends StatelessWidget {
-  const _EnablePage({required this.imeBridge, required this.onNext});
+class _EnablePage extends StatefulWidget {
+  const _EnablePage({required this.imeBridge});
   final ImeBridge imeBridge;
-  final VoidCallback onNext;
+
+  @override
+  State<_EnablePage> createState() => _EnablePageState();
+}
+
+class _EnablePageState extends State<_EnablePage> with WidgetsBindingObserver {
+  bool _enabled = false;
+  bool _selected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final enabled = await widget.imeBridge.isKeyboardEnabled();
+    final selected = await widget.imeBridge.isKeyboardSelected();
+    if (!mounted) return;
+    setState(() {
+      _enabled = enabled;
+      _selected = selected;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(32),
+    final scheme = Theme.of(context).colorScheme;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(28),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          const SizedBox(height: 40),
           Text(
             'Enable your keyboard',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            '1. Open Android keyboard settings and turn on "TypeGenius AI".\n'
-            '2. Then pick TypeGenius AI as your keyboard.\n\n'
-            'Android always asks you — TypeGenius never switches your '
-            'keyboard silently.',
-          ),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: imeBridge.openKeyboardSettings,
-            icon: const Icon(Icons.keyboard),
-            label: const Text('Open keyboard settings'),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: imeBridge.showKeyboardPicker,
-            icon: const Icon(Icons.swap_horiz),
-            label: const Text('Choose keyboard'),
+          Text(
+            'Android always asks you — TypeGenius never switches your '
+            'keyboard silently.',
+            style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+          ),
+          const SizedBox(height: 24),
+          _StepCard(
+            step: '1',
+            title: 'Turn on TypeGenius AI',
+            subtitle: 'Open Android keyboard settings and enable the toggle.',
+            done: _enabled,
+            action: FilledButton.icon(
+              onPressed: widget.imeBridge.openKeyboardSettings,
+              icon: const Icon(Icons.keyboard, size: 18),
+              label: Text(_enabled ? 'Enabled' : 'Open keyboard settings'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _StepCard(
+            step: '2',
+            title: 'Choose TypeGenius AI',
+            subtitle: 'Switch to TypeGenius AI as your active input method.',
+            done: _selected,
+            action: OutlinedButton.icon(
+              onPressed: widget.imeBridge.showKeyboardPicker,
+              icon: const Icon(Icons.swap_horiz, size: 18),
+              label: Text(_selected ? 'Selected' : 'Choose keyboard'),
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StepCard extends StatelessWidget {
+  const _StepCard({
+    required this.step,
+    required this.title,
+    required this.subtitle,
+    required this.done,
+    required this.action,
+  });
+
+  final String step;
+  final String title;
+  final String subtitle;
+  final bool done;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final badgeColor = done ? const Color(0xFF10B981) : scheme.primary;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: done
+                      ? Icon(Icons.check, size: 16, color: badgeColor)
+                      : Text(
+                          step,
+                          style: TextStyle(
+                            color: badgeColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            action,
+          ],
+        ),
       ),
     );
   }
 }
 
 class _LanguagePage extends StatelessWidget {
-  const _LanguagePage({
-    required this.value,
-    required this.onChanged,
-    required this.onNext,
-  });
+  const _LanguagePage({required this.value, required this.onChanged});
   final AppLanguage value;
   final ValueChanged<AppLanguage> onChanged;
-  final VoidCallback onNext;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(32),
+    final scheme = Theme.of(context).colorScheme;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(28),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          const SizedBox(height: 40),
           Text(
             'Pick your language',
-            style: Theme.of(context).textTheme.headlineSmall,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 16),
-          RadioGroup<AppLanguage>(
-            groupValue: value,
-            onChanged: (v) {
-              if (v != null) onChanged(v);
-            },
-            child: Column(
-              children: <Widget>[
-                for (final language in AppLanguage.values)
-                  RadioListTile<AppLanguage>(
-                    title: Text('${language.label} · ${language.nativeLabel}'),
-                    value: language,
-                  ),
-              ],
+          const SizedBox(height: 8),
+          Text(
+            'You can cycle languages any time using the 🌐 key on the keyboard.',
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 20),
+          Card(
+            child: RadioGroup<AppLanguage>(
+              groupValue: value,
+              onChanged: (v) {
+                if (v != null) onChanged(v);
+              },
+              child: Column(
+                children: <Widget>[
+                  for (final language in AppLanguage.values)
+                    RadioListTile<AppLanguage>(
+                      title: Text(
+                        '${language.label} · ${language.nativeLabel}',
+                      ),
+                      subtitle: Text(language.localeTag),
+                      value: language,
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -296,34 +461,43 @@ class _ThemePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(32),
+    final scheme = Theme.of(context).colorScheme;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(28),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          const SizedBox(height: 40),
           Text(
             'Choose a theme',
-            style: Theme.of(context).textTheme.headlineSmall,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 16),
-          RadioGroup<ThemeMode>(
-            groupValue: value,
-            onChanged: (v) {
-              if (v != null) onChanged(v);
-            },
-            child: Column(
-              children: <Widget>[
-                for (final mode in ThemeMode.values)
-                  RadioListTile<ThemeMode>(
-                    title: Text(switch (mode) {
-                      ThemeMode.dark => 'Dark navy',
-                      ThemeMode.light => 'Light',
-                      ThemeMode.system => 'System default',
-                    }),
-                    value: mode,
-                  ),
-              ],
+          const SizedBox(height: 8),
+          Text(
+            'Applies to both this app and the TypeGenius AI keyboard.',
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 20),
+          Card(
+            child: RadioGroup<ThemeMode>(
+              groupValue: value,
+              onChanged: (v) {
+                if (v != null) onChanged(v);
+              },
+              child: Column(
+                children: <Widget>[
+                  for (final mode in ThemeMode.values)
+                    RadioListTile<ThemeMode>(
+                      title: Text(switch (mode) {
+                        ThemeMode.dark => 'Dark',
+                        ThemeMode.light => 'Light',
+                        ThemeMode.system => 'System default',
+                      }),
+                      value: mode,
+                    ),
+                ],
+              ),
             ),
           ),
         ],

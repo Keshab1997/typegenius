@@ -157,7 +157,6 @@ const Map<String, String> _bengaliWords = <String, String>{
   'se': 'সে',
   'amra': 'আমরা',
   'bhalo': 'ভালো',
-  'bhālo': 'ভালো',
   'valo': 'ভালো',
   'kemon': 'কেমন',
   'achi': 'আছি',
@@ -209,6 +208,7 @@ const Map<String, String> _bengaliWords = <String, String>{
   'bhaloachi': 'ভালো আছি',
   'kemonacho': 'কেমন আছো',
   'aschi': 'আসছি',
+  'jacchi': 'যাচ্ছি',
   'jacchu': 'যাচ্ছি',
   'khabo': 'খাবো',
   'korbo': 'করবো',
@@ -222,7 +222,6 @@ const Map<String, String> _bengaliWords = <String, String>{
   'valobashi': 'ভালোবাসি',
   'sustho': 'সুস্থ',
   'osukh': 'অসুখ',
-  'thy': 'টি',
 };
 
 // ------------------------------------------------------------------ Hindi
@@ -310,7 +309,6 @@ const Map<String, String> _hindiWords = <String, String>{
   'jaunga': 'जाऊँगा',
   'jaungi': 'जाऊँगी',
   'jaaunga': 'जाऊँगा',
-  'ja raha': 'जा रहा',
   'ghar': 'घर',
   'khana': 'खाना',
   'pani': 'पानी',
@@ -350,5 +348,4 @@ const Map<String, String> _hindiWords = <String, String>{
   'karunga': 'करूँगा',
   'karenge': 'करेंगे',
   'sakte': 'सकते',
-  'theek_hai': 'ठीक है',
 };

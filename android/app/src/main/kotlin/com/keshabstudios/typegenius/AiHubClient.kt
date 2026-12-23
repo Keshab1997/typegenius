@@ -94,7 +94,7 @@ class AiHubClient(private val settings: ImeSettings) {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.readBytes()?.toString(Charsets.UTF_8) ?: ""
+            val text = stream?.use { readBounded(it, MAX_RESPONSE_BYTES) } ?: ""
             if (status !in 200..299) throw failureFrom(status, text)
             return parseSuccess(text)
         } catch (e: SocketTimeoutException) {
@@ -156,5 +156,22 @@ class AiHubClient(private val settings: ImeSettings) {
             else -> code
         }
         return AiHubException(mapped, message)
+    }
+
+    private fun readBounded(stream: java.io.InputStream, maxBytes: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        while (total < maxBytes) {
+            val read = stream.read(buf, 0, minOf(buf.size, maxBytes - total))
+            if (read <= 0) break
+            out.write(buf, 0, read)
+            total += read
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 256 * 1024
     }
 }

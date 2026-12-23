@@ -47,10 +47,10 @@ Map<String, String> _robotoFontAssets() {
 const SettingsModel _demoSettings = SettingsModel(
   onboardingDone: true,
   language: AppLanguage.bengali,
-  hubUrl: 'https://your-project.supabase.co',
+  hubUrl: 'https://ai-key-hub-pi.vercel.app',
   appId: 'typegenius',
   appToken: '••••••••••••',
-  model: 'hub/speed',
+  model: 'auto',
   tier: 'fast',
   aiUsageCount: 12,
   lastAiModel: 'llama-3.3-70b',

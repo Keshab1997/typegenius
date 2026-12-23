@@ -2,6 +2,7 @@ package com.keshabstudios.typegenius
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Settings as the IME sees them — parsed from the same JSON blob the
@@ -32,9 +33,11 @@ data class ImeSettings(
 object ImePrefs {
     const val FILE = "FlutterSharedPreferences"
     private const val KEY = "flutter.settings_json"
-    private const val CLIPBOARD_KEY = "flutter.clipboardHistory"
+    private const val CLIPBOARD_JSON_KEY = "clipboardHistory"
+    private const val LEGACY_CLIPBOARD_KEY = "flutter.clipboardHistory"
     private const val RECENT_WORDS_KEY = "typegenius_recent_words"
     private const val RECENT_EMOJI_KEY = "typegenius_recent_emojis"
+    private const val MAX_CLIPBOARD_ITEMS = 20
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -74,7 +77,11 @@ object ImePrefs {
 
     /** Updates selected keys inside settings_json without disturbing the rest. */
     fun updateJson(context: Context, mutate: (JSONObject) -> Unit) {
-        val raw = prefs(context).getString(KEY, null) ?: "{}"
+        val raw = try {
+            prefs(context).getString(KEY, null) ?: "{}"
+        } catch (_: ClassCastException) {
+            "{}"
+        }
         try {
             val json = JSONObject(raw)
             mutate(json)
@@ -103,19 +110,51 @@ object ImePrefs {
         }
     }
 
+    /**
+     * Reads ordered clipboard history from `settings_json.clipboardHistory`
+     * so Dart and Kotlin share the exact same JSON array (Flutter's Android
+     * `setStringList` stores a prefixed Base64 string, incompatible with
+     * `getStringSet`). Falls back safely to legacy entries if present.
+     */
     fun clipboardHistory(context: Context): MutableList<String> {
-        val set = try {
-            prefs(context).getStringSet(CLIPBOARD_KEY, emptySet()) ?: emptySet()
+        val out = mutableListOf<String>()
+        val raw = try {
+            prefs(context).getString(KEY, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONObject(raw).optJSONArray(CLIPBOARD_JSON_KEY)
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i, "")
+                        if (item.isNotBlank() && item !in out) out.add(item)
+                    }
+                    return out
+                }
+            } catch (_: Exception) {
+            }
+        }
+        // One-time safe fallback for older installs that used a StringSet.
+        val legacy = try {
+            prefs(context).getStringSet(LEGACY_CLIPBOARD_KEY, emptySet()) ?: emptySet()
         } catch (_: ClassCastException) {
             emptySet()
         }
-        return set.toMutableList()
+        for (item in legacy) {
+            if (item.isNotBlank() && item !in out) out.add(item)
+        }
+        return out
     }
 
     fun saveClipboardHistory(context: Context, items: List<String>) {
-        prefs(context).edit()
-            .putStringSet(CLIPBOARD_KEY, items.take(20).toSet())
-            .apply()
+        val trimmed = items.filter { it.isNotBlank() }.distinct().take(MAX_CLIPBOARD_ITEMS)
+        updateJson(context) { json ->
+            val arr = JSONArray()
+            trimmed.forEach { arr.put(it) }
+            json.put(CLIPBOARD_JSON_KEY, arr)
+        }
     }
 
     fun recentWords(context: Context): List<String> {

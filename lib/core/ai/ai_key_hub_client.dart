@@ -22,15 +22,20 @@ class AiHubException implements Exception {
   /// APP_QUOTA_EXCEEDED and other 4xx are permanent.
   bool get isRetryable {
     if (code == 'APP_QUOTA_EXCEEDED' ||
+        code == 'app_quota_exceeded' ||
         code == 'APP_DISABLED' ||
+        code == 'app_disabled' ||
         code == 'AUTH_MISSING' ||
+        code == 'missing_api_key' ||
         code == 'AUTH_FAILED' ||
+        code == 'invalid_api_key' ||
         code == 'CANCELLED') {
       return false;
     }
     if (code == 'TIMEOUT' ||
         code == 'NETWORK_ERROR' ||
         code == 'ALL_KEYS_EXHAUSTED' ||
+        code == 'all_providers_failed' ||
         code == 'NO_VISION_KEYS') {
       return true;
     }
@@ -96,6 +101,7 @@ class AiKeyHubClient {
     this.maxAttempts = 3,
     Future<void> Function(Duration)? sleeper,
   }) : _http = httpClient ?? http.Client(),
+       _ownsHttp = httpClient == null,
        _sleeper = sleeper ?? ((d) => Future<void>.delayed(d));
 
   final String hubUrl;
@@ -107,7 +113,13 @@ class AiKeyHubClient {
   final Duration timeout;
   final int maxAttempts;
   final http.Client _http;
+  final bool _ownsHttp;
   final Future<void> Function(Duration) _sleeper;
+
+  /// Releases the underlying HTTP client when created internally.
+  void close() {
+    if (_ownsHttp) _http.close();
+  }
 
   static String normalizeEndpoint(String rawHubUrl) {
     var url = rawHubUrl.trim();

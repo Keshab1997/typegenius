@@ -31,7 +31,6 @@ class SuggestionEngine {
           'they',
           'I',
           'at',
-          'be',
           'this',
           'have',
           'from',
@@ -183,7 +182,7 @@ class SuggestionEngine {
           'आज',
           'कल',
           'अभी',
-          'ऑफिस',
+          'ऑफ़िस',
           'घर',
           'खाना',
           'पानी',
@@ -249,15 +248,18 @@ class SuggestionEngine {
         add(recent);
       }
     }
+    // Exact whole-word next-word predictions (e.g. "I" -> "am", "thank" -> "you")
+    // take priority over unrelated prefix completions that would crowd them out.
+    for (final next
+        in _bigrams[currentWord.toLowerCase()] ?? const <String>[]) {
+      add(next);
+    }
     if (currentWord.isNotEmpty) {
       for (final word in _corpus[language] ?? const <String>[]) {
         if (word.toLowerCase().startsWith(currentWord.toLowerCase())) {
           add(word);
         }
       }
-    }
-    for (final next in _bigrams[currentWord] ?? const <String>[]) {
-      add(next);
     }
     return results.take(limit).toList();
   }
@@ -266,8 +268,8 @@ class SuggestionEngine {
   String? autocorrect(String word, {required AppLanguage language}) {
     if (word.length < 3) return null;
     final corpus = _corpus[language] ?? const <String>[];
-    if (corpus.contains(word)) return null;
     final lower = word.toLowerCase();
+    if (corpus.any((w) => w.toLowerCase() == lower)) return null;
     String? best;
     var bestDistance = 1 << 30;
     for (final candidate in corpus) {

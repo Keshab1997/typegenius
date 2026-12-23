@@ -42,9 +42,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _page = widget.initialPage == SettingsPage.root
-        ? SettingsPage.root
-        : widget.initialPage;
+    _page = widget.initialPage;
   }
 
   void _go(SettingsPage page) => setState(() => _page = page);
@@ -91,6 +89,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _rootList(SettingsModel settings) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget sectionLabel(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: scheme.primary,
+        ),
+      ),
+    );
+
     Widget tile(
       IconData icon,
       String title,
@@ -98,94 +110,148 @@ class _SettingsScreenState extends State<SettingsScreen> {
       SettingsPage page,
     ) {
       return ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: Text(subtitle),
+        leading: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: scheme.primary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 19, color: scheme.primary),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
+        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _go(page),
       );
     }
 
     return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
       children: <Widget>[
-        tile(
-          Icons.language,
-          'Languages',
-          '${settings.language.label} · ${settings.language.nativeLabel}',
-          SettingsPage.languages,
+        sectionLabel('KEYBOARD'),
+        Card(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: <Widget>[
+              tile(
+                Icons.language,
+                'Languages',
+                '${settings.language.label} · ${settings.language.nativeLabel}',
+                SettingsPage.languages,
+              ),
+              const Divider(height: 1, indent: 68),
+              tile(
+                Icons.palette_outlined,
+                'Appearance',
+                'Theme, accent, keyboard height',
+                SettingsPage.appearance,
+              ),
+              const Divider(height: 1, indent: 68),
+              tile(
+                Icons.keyboard_outlined,
+                'Typing',
+                'Suggestions, autocorrect, keys',
+                SettingsPage.typing,
+              ),
+              const Divider(height: 1, indent: 68),
+              tile(
+                Icons.mic_none,
+                'Voice typing',
+                'Bengali · English · Hindi',
+                SettingsPage.voice,
+              ),
+            ],
+          ),
         ),
-        tile(
-          Icons.palette_outlined,
-          'Appearance',
-          'Theme, accent, keyboard height',
-          SettingsPage.appearance,
+        sectionLabel('INTELLIGENCE'),
+        Card(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: <Widget>[
+              tile(
+                Icons.auto_awesome,
+                'AI settings',
+                settings.hasAiConfig
+                    ? 'Configured · ${settings.effectiveAppId}'
+                    : 'Build-time config · model & tier',
+                SettingsPage.ai,
+              ),
+              const Divider(height: 1, indent: 68),
+              tile(
+                Icons.content_paste_outlined,
+                'Clipboard',
+                'History stored only on this device',
+                SettingsPage.clipboard,
+              ),
+            ],
+          ),
         ),
-        tile(
-          Icons.auto_awesome,
-          'AI settings',
-          settings.hasAiConfig
-              ? settings.effectiveHubUrl
-              : 'Build-time config · model & tier',
-          SettingsPage.ai,
+        sectionLabel('PRIVACY & APP'),
+        Card(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: <Widget>[
+              tile(
+                Icons.privacy_tip_outlined,
+                'Privacy & security',
+                'What never leaves your phone',
+                SettingsPage.privacy,
+              ),
+              const Divider(height: 1, indent: 68),
+              tile(
+                Icons.info_outline,
+                'About',
+                'TypeGenius AI',
+                SettingsPage.about,
+              ),
+            ],
+          ),
         ),
-        tile(
-          Icons.keyboard_outlined,
-          'Typing',
-          'Suggestions, autocorrect, keys',
-          SettingsPage.typing,
-        ),
-        tile(
-          Icons.content_paste_outlined,
-          'Clipboard',
-          'History stored only on this device',
-          SettingsPage.clipboard,
-        ),
-        tile(
-          Icons.mic_none,
-          'Voice typing',
-          'Bengali · English · Hindi',
-          SettingsPage.voice,
-        ),
-        tile(
-          Icons.privacy_tip_outlined,
-          'Privacy & security',
-          'What never leaves your phone',
-          SettingsPage.privacy,
-        ),
-        tile(Icons.info_outline, 'About', 'TypeGenius AI', SettingsPage.about),
       ],
     );
   }
 
   Widget _languagesPage(SettingsModel settings) {
+    final scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
-        const Text(
+        Text(
           'Keyboard language — switch any time with the 🌐 key on the keyboard.',
+          style: TextStyle(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 12),
-        RadioGroup<AppLanguage>(
-          groupValue: settings.language,
-          onChanged: (v) {
-            if (v != null) widget.onChanged(settings.copyWith(language: v));
-          },
-          child: Column(
-            children: <Widget>[
-              for (final language in AppLanguage.values)
-                RadioListTile<AppLanguage>(
-                  title: Text('${language.label} · ${language.nativeLabel}'),
-                  subtitle: Text(language.localeTag),
-                  value: language,
-                ),
-            ],
+        Card(
+          child: RadioGroup<AppLanguage>(
+            groupValue: settings.language,
+            onChanged: (v) {
+              if (v != null) widget.onChanged(settings.copyWith(language: v));
+            },
+            child: Column(
+              children: <Widget>[
+                for (final language in AppLanguage.values)
+                  RadioListTile<AppLanguage>(
+                    title: Text('${language.label} · ${language.nativeLabel}'),
+                    subtitle: Text(language.localeTag),
+                    value: language,
+                  ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Bengali and Hindi accept Roman typing (e.g. "ami bhalo achi", '
-          '"main theek hoon") and convert to native script. AI Translate '
-          'handles full-sentence translation through AI Key Hub.',
+        const SizedBox(height: 14),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              'Bengali and Hindi accept Roman typing (e.g. "ami bhalo achi", '
+              '"main theek hoon") and convert to native script. Long-press '
+              'period (.) for "।" (danda). AI Translate handles full-sentence '
+              'translation through AI Key Hub.',
+              style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+            ),
+          ),
         ),
       ],
     );
@@ -199,41 +265,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('Emerald', Color(0xFF10B981)),
       ('Amber', Color(0xFFF59E0B)),
     ];
-    final previewDark =
-        settings.themeMode == ThemeMode.dark ||
-        (settings.themeMode == ThemeMode.system &&
-            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    final previewDark = Theme.of(context).brightness == Brightness.dark;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
         Text('Theme', style: Theme.of(context).textTheme.titleMedium),
-        RadioGroup<ThemeMode>(
-          groupValue: settings.themeMode,
-          onChanged: (v) {
-            if (v != null) widget.onChanged(settings.copyWith(themeMode: v));
-          },
-          child: Column(
-            children: <Widget>[
-              for (final mode in ThemeMode.values)
-                RadioListTile<ThemeMode>(
-                  title: Text(switch (mode) {
-                    ThemeMode.dark => 'Dark navy',
-                    ThemeMode.light => 'Light',
-                    ThemeMode.system => 'System default',
-                  }),
-                  value: mode,
-                ),
-            ],
+        const SizedBox(height: 8),
+        Card(
+          child: RadioGroup<ThemeMode>(
+            groupValue: settings.themeMode,
+            onChanged: (v) {
+              if (v != null) widget.onChanged(settings.copyWith(themeMode: v));
+            },
+            child: Column(
+              children: <Widget>[
+                for (final mode in ThemeMode.values)
+                  RadioListTile<ThemeMode>(
+                    title: Text(switch (mode) {
+                      ThemeMode.dark => 'Dark',
+                      ThemeMode.light => 'Light',
+                      ThemeMode.system => 'System default',
+                    }),
+                    value: mode,
+                  ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         Text('Accent colour', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: <Widget>[
             for (final (name, color) in accents)
               ChoiceChip(
+                avatar: Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
                 label: Text(name),
                 selected: settings.accentColorValue == color.toARGB32(),
                 onSelected: (_) => widget.onChanged(
@@ -242,7 +317,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
         Text(
           'Keyboard height: ${settings.keyboardHeightFactor.toStringAsFixed(2)}×',
           style: Theme.of(context).textTheme.titleMedium,
@@ -281,13 +356,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: (v) =>
               widget.onChanged(settings.copyWith(keyboardHeightFactor: v)),
         ),
-        // Live-ish preview matching the Gboard-inspired native IME palette.
+        const SizedBox(height: 4),
+        // Live preview matching the Gboard-inspired native IME palette.
         Container(
           decoration: BoxDecoration(
             color: previewDark
                 ? const Color(0xFF202124)
                 : const Color(0xFFF0F1F5),
             borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: previewDark
+                  ? const Color(0xFF303134)
+                  : const Color(0xFFD9DCE3),
+            ),
           ),
           padding: const EdgeInsets.all(10),
           child: Column(
@@ -409,63 +490,115 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _typingPage(SettingsModel settings) {
     return ListView(
+      padding: const EdgeInsets.all(16),
       children: <Widget>[
-        SwitchListTile(
-          title: const Text('Word suggestions'),
-          subtitle: const Text('Predictive words above the keyboard'),
-          value: settings.suggestions,
-          onChanged: (v) => widget.onChanged(settings.copyWith(suggestions: v)),
-        ),
-        SwitchListTile(
-          title: const Text('Autocorrect suggestions'),
-          subtitle: const Text(
-            'Offered in the suggestion row — never applied silently',
+        Card(
+          child: Column(
+            children: <Widget>[
+              SwitchListTile(
+                title: const Text('Word suggestions'),
+                subtitle: const Text('Predictive words above the keyboard'),
+                value: settings.suggestions,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(suggestions: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Autocorrect suggestions'),
+                subtitle: const Text(
+                  'Offered in the suggestion row — never applied silently',
+                ),
+                value: settings.autocorrect,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(autocorrect: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Number row'),
+                value: settings.numberRow,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(numberRow: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Haptic feedback'),
+                value: settings.haptics,
+                onChanged: (v) =>
+                    widget.onChanged(settings.copyWith(haptics: v)),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              SwitchListTile(
+                title: const Text('Key sound'),
+                value: settings.sound,
+                onChanged: (v) => widget.onChanged(settings.copyWith(sound: v)),
+              ),
+            ],
           ),
-          value: settings.autocorrect,
-          onChanged: (v) => widget.onChanged(settings.copyWith(autocorrect: v)),
-        ),
-        SwitchListTile(
-          title: const Text('Number row'),
-          value: settings.numberRow,
-          onChanged: (v) => widget.onChanged(settings.copyWith(numberRow: v)),
-        ),
-        SwitchListTile(
-          title: const Text('Haptic feedback'),
-          value: settings.haptics,
-          onChanged: (v) => widget.onChanged(settings.copyWith(haptics: v)),
-        ),
-        SwitchListTile(
-          title: const Text('Key sound'),
-          value: settings.sound,
-          onChanged: (v) => widget.onChanged(settings.copyWith(sound: v)),
         ),
       ],
     );
   }
 
   Widget _clipboardPage(SettingsModel settings) {
+    final scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Save clipboard history on this device'),
-          subtitle: const Text('Never uploaded automatically'),
-          value: settings.clipboardHistoryEnabled,
-          onChanged: (v) =>
-              widget.onChanged(settings.copyWith(clipboardHistoryEnabled: v)),
+        Card(
+          child: SwitchListTile(
+            title: const Text('Save clipboard history on this device'),
+            subtitle: const Text('Never uploaded automatically'),
+            value: settings.clipboardHistoryEnabled,
+            onChanged: (v) =>
+                widget.onChanged(settings.copyWith(clipboardHistoryEnabled: v)),
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         if (settings.clipboardHistory.isEmpty)
-          const Text(
-            'No clipboard history yet. Copy something, then open the clipboard panel on the keyboard.',
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'No clipboard history yet. Copy something, then open the '
+                'clipboard panel on the keyboard.',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
           )
         else ...<Widget>[
-          for (final item in settings.clipboardHistory)
-            ListTile(
-              leading: const Icon(Icons.content_paste),
-              title: Text(item, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Card(
+            child: Column(
+              children: <Widget>[
+                for (final (i, item) in settings.clipboardHistory.indexed)
+                  Column(
+                    children: <Widget>[
+                      ListTile(
+                        leading: const Icon(Icons.content_paste, size: 19),
+                        title: Text(
+                          item,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          tooltip: 'Delete clip',
+                          onPressed: () {
+                            final next = List<String>.from(
+                              settings.clipboardHistory,
+                            )..removeAt(i);
+                            widget.onChanged(
+                              settings.copyWith(clipboardHistory: next),
+                            );
+                          },
+                        ),
+                      ),
+                      if (i < settings.clipboardHistory.length - 1)
+                        const Divider(height: 1, indent: 56),
+                    ],
+                  ),
+              ],
             ),
+          ),
           const SizedBox(height: 12),
           FilledButton.icon(
             icon: const Icon(Icons.delete_outline),
@@ -480,22 +613,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _voicePage(SettingsModel settings) {
+    final scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
-        const Text(
-          'Voice typing uses Android\'s built-in speech recognition and works '
-          'without AI Key Hub. Microphone permission is asked only when you '
-          'tap the mic key — nothing is recorded in the background.',
-        ),
-        const SizedBox(height: 16),
-        ListTile(
-          leading: const Icon(Icons.mic_none),
-          title: const Text('Speech language'),
-          subtitle: Text(
-            '${settings.language.label} (${settings.language.localeTag}) — follows the keyboard language',
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Voice typing uses Android\'s built-in speech recognition and '
+              'works without AI Key Hub. Microphone permission is asked only '
+              'when you tap the mic key — nothing is recorded in the background.',
+              style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+            ),
           ),
         ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: Icon(Icons.mic_none, color: scheme.primary),
+            title: const Text('Speech language'),
+            subtitle: Text(
+              '${settings.language.label} (${settings.language.localeTag}) — follows the keyboard language',
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         FilledButton.icon(
           icon: const Icon(Icons.mic),
           label: const Text('Allow microphone'),
@@ -530,10 +673,18 @@ class _AiSettingsPage extends StatefulWidget {
 }
 
 class _AiSettingsPageState extends State<_AiSettingsPage> {
+  static const _modelPresets = <String>[
+    'auto',
+    'hub/speed',
+    'hub/balanced',
+    'hub/intelligence',
+  ];
+
   late final TextEditingController _model;
   late final TextEditingController _provider;
   late String _tier;
   bool _busy = false;
+  bool? _lastOk;
   String _result = '';
 
   @override
@@ -579,24 +730,32 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
     setState(() {
       _busy = true;
       _result = '';
+      _lastOk = null;
     });
-    final draft = _draft();
-    final ok = await _clientFor(draft).warmUp();
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _result = ok ? 'Hub warm ping succeeded — endpoint reachable.' : 'Hub warm ping failed. Check the build configuration and connection.';
-    });
+    final client = _clientFor(_draft());
+    try {
+      final ok = await client.warmUp();
+      if (!mounted) return;
+      setState(() {
+        _lastOk = ok;
+        _result = ok ? 'Hub warm ping succeeded — endpoint reachable.' : 'Hub warm ping failed. Check the build configuration and connection.';
+      });
+    } finally {
+      client.close();
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _testWrite() async {
     setState(() {
       _busy = true;
       _result = '';
+      _lastOk = null;
     });
     final draft = _draft();
+    final client = _clientFor(draft);
     try {
-      final service = AiKeyHubWritingService(_clientFor(draft));
+      final service = AiKeyHubWritingService(client);
       final result = await service.rewrite(
         AiAction.fixGrammar,
         'i has a pen and i goes to office',
@@ -609,14 +768,24 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
         ),
       );
       if (!mounted) return;
-      setState(() => _result = 'Fixed: ${result.text}');
+      setState(() {
+        _lastOk = true;
+        _result = 'Fixed: ${result.text}';
+      });
     } on AiHubException catch (e) {
       if (!mounted) return;
-      setState(() => _result = e.userMessage);
+      setState(() {
+        _lastOk = false;
+        _result = e.userMessage;
+      });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _result = 'Unexpected error: $e');
+      setState(() {
+        _lastOk = false;
+        _result = 'Unexpected error: $e';
+      });
     } finally {
+      client.close();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -624,22 +793,57 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings;
+    final scheme = Theme.of(context).colorScheme;
+    final statusColor = settings.hasAiConfig
+        ? const Color(0xFF10B981)
+        : const Color(0xFFF59E0B);
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
-        const Text(
-          'AI is configured at build time — this build talks to your '
-          'AI Key Hub gateway (POST /functions/v1/ai-chat) as the '
-          '"typegenius" Connected App. Credentials are not stored in '
-          'Settings and are never typed in by hand. A build made '
-          'without the AI_HUB_APP_TOKEN define has AI disabled.',
-        ),
-        const SizedBox(height: 12),
-        Text(
-          settings.hasAiConfig
-              ? 'Status: configured in this build (${settings.effectiveAppId})'
-              : 'Status: not configured in this build',
-          style: const TextStyle(fontWeight: FontWeight.w600),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(
+                  settings.hasAiConfig
+                      ? Icons.check_circle_outline
+                      : Icons.info_outline,
+                  color: statusColor,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        settings.hasAiConfig
+                            ? 'Configured in this build (${settings.effectiveAppId})'
+                            : 'Not configured in this build',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'AI is configured at build time — this build talks to '
+                        'your AI Key Hub gateway (POST /functions/v1/ai-chat) '
+                        'as the "typegenius" Connected App. Credentials are not '
+                        'stored in Settings and are never typed in by hand. A '
+                        'build made without the AI_HUB_APP_TOKEN define has AI '
+                        'disabled.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 16),
         TextField(
@@ -647,24 +851,38 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
           decoration: const InputDecoration(
             labelText: 'Model',
             hintText: 'auto, hub/speed, hub/balanced, hub/intelligence…',
-            border: OutlineInputBorder(),
           ),
           autocorrect: false,
           enableSuggestions: false,
+          onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: <Widget>[
+            for (final preset in _modelPresets)
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: Text(preset, style: const TextStyle(fontSize: 12.5)),
+                selected: _model.text.trim() == preset,
+                onSelected: (_) => setState(() => _model.text = preset),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
         TextField(
           controller: _provider,
           decoration: const InputDecoration(
             labelText: 'Provider (optional)',
             hintText: 'Leave empty to let AI Key Hub route',
-            border: OutlineInputBorder(),
           ),
           autocorrect: false,
           enableSuggestions: false,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Text('Tier', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
         SegmentedButton<String>(
           segments: const <ButtonSegment<String>>[
             ButtonSegment(value: 'fast', label: Text('Fast')),
@@ -697,7 +915,25 @@ class _AiSettingsPageState extends State<_AiSettingsPage> {
         if (_result.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 16),
-            child: Text(_result),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color:
+                    (_lastOk == true
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFEF4444))
+                        .withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color:
+                      (_lastOk == true
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFEF4444))
+                          .withValues(alpha: 0.35),
+                ),
+              ),
+              child: Text(_result),
+            ),
           ),
       ],
     );
@@ -750,26 +986,42 @@ class _PrivacyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
         Text(
           'TypeGenius AI privacy commitments',
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 16),
-        for (final (icon, text) in _commitments)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Column(
               children: <Widget>[
-                Icon(icon, size: 20),
-                const SizedBox(width: 12),
-                Expanded(child: Text(text)),
+                for (final (icon, text) in _commitments)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Icon(icon, size: 19, color: scheme.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            text,
+                            style: const TextStyle(height: 1.35),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
+        ),
       ],
     );
   }
@@ -780,21 +1032,58 @@ class _AboutPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: const <Widget>[
-        Text('TypeGenius AI — Premium AI Keyboard'),
-        SizedBox(height: 8),
-        Text('com.keshabstudios.typegenius'),
-        SizedBox(height: 8),
-        Text(
-          'Flutter settings app + native Kotlin InputMethodService keyboard. '
-          'AI features run through your existing AI Key Hub gateway '
-          '(POST /functions/v1/ai-chat) using the Connected App baked '
-          'into this build at compile time \u2014 no provider keys in source.',
+      children: <Widget>[
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: scheme.primary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(Icons.auto_awesome, color: scheme.primary),
+                    ),
+                    const SizedBox(width: 12),
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'TypeGenius AI',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text('com.keshabstudios.typegenius'),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Flutter settings app + native Kotlin InputMethodService '
+                  'keyboard. AI features run through your existing AI Key Hub '
+                  'gateway (POST /functions/v1/ai-chat) using the Connected '
+                  'App baked into this build at compile time — no provider '
+                  'keys in source.',
+                  style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                const Text('Languages: English · বাংলা · हिन्दी'),
+              ],
+            ),
+          ),
         ),
-        SizedBox(height: 8),
-        Text('Languages: English · বাংলা · हिन्दी'),
       ],
     );
   }

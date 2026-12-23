@@ -212,6 +212,49 @@ object SmartUtilitiesEngine {
     }
 }
 
+/** Pure decision logic for continuous (Gboard-style) voice typing. */
+object VoiceDictation {
+    enum class Action { LISTEN_AGAIN, PAUSE, RETRY, NEXT_ENGINE, FAIL }
+
+    const val MAX_SILENT_ROUNDS = 2
+    const val MAX_RETRIES = 2
+
+    fun localeFor(languageCode: String): String = when (languageCode) {
+        "bn" -> "bn-IN"
+        "hi" -> "hi-IN"
+        else -> "en-IN"
+    }
+
+    /** [error] is an android.speech.SpeechRecognizer.ERROR_* value. */
+    fun onError(error: Int, hasNextEngine: Boolean, silentRounds: Int, retries: Int): Action {
+        val fallback = if (hasNextEngine) Action.NEXT_ENGINE else Action.FAIL
+        return when (error) {
+            // Speech timeout / no match: the user is just quiet.
+            6, 7 -> if (silentRounds < MAX_SILENT_ROUNDS) Action.LISTEN_AGAIN else Action.PAUSE
+            // Client / busy / server disconnected: usually transient.
+            5, 8, 11 -> if (retries < MAX_RETRIES) Action.RETRY else fallback
+            // Audio capture failure / too many requests.
+            3, 10 -> Action.FAIL
+            // Network, server, permission, unsupported language: another engine may work.
+            else -> fallback
+        }
+    }
+
+    /** Spaces (and, for English, capitalises) a transcript against the text before the cursor. */
+    fun join(textBefore: String, transcript: String, languageCode: String): String {
+        var out = SmartUtilitiesEngine.applyVoicePunctuation(transcript).trim(' ')
+        if (out.isEmpty()) return ""
+        val previous = textBefore.trimEnd(' ')
+        val sentenceStart = previous.isEmpty() || previous.last() in ".!?\n"
+        if (languageCode == "en" && sentenceStart) out = out.replaceFirstChar { it.uppercaseChar() }
+        val needsSpace = textBefore.isNotEmpty() &&
+            !textBefore.last().isWhitespace() &&
+            textBefore.last() !in "([{\u201C\u2018" &&
+            out.first() !in ".,?!;:।\n)]}"
+        return if (needsSpace) " $out" else out
+    }
+}
+
 /** Expanded multi-language emoji catalog with EN / BN / HI keyword search. */
 object EmojiCatalog {
     data class Entry(val emoji: String, val keywords: String)

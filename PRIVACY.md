@@ -43,7 +43,9 @@ Voice typing uses Android's built-in speech recogniser
 (`android.speech.SpeechRecognizer`). Microphone permission is requested only
 when you tap the mic key or the button in Settings → Voice typing, with an
 explanation. Audio handling after that follows your device maker's speech
-service settings (typically Google's). Voice typing works independently of
+service settings (typically Google's). While the voice panel is open the keyboard keeps listening (preferring
+Google's speech service when installed, which may process audio online); it
+stops when you pause it, leave the panel or hide the keyboard. Voice typing works independently of
 AI Key Hub.
 
 ## Local data on this device

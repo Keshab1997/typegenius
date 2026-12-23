@@ -3,6 +3,8 @@ package com.keshabstudios.typegenius
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterActivity
@@ -18,6 +20,26 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
 
     private var pendingMicResult: MethodChannel.Result? = null
+
+    private var micOnlyLaunch = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleMicRequest(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleMicRequest(intent)
+    }
+
+    private fun handleMicRequest(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) != true) return
+        intent.removeExtra(EXTRA_REQUEST_MIC)
+        if (isMicrophoneGranted()) return
+        micOnlyLaunch = true
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -82,6 +104,20 @@ class MainActivity : FlutterActivity() {
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             pendingMicResult?.success(granted)
             pendingMicResult = null
+            if (micOnlyLaunch && grantResults.isNotEmpty()) {
+                micOnlyLaunch = false
+                // Permanently denied: Android shows no dialog, so open app settings.
+                if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", packageName, null),
+                        ),
+                    )
+                }
+                // Return to the app the user was typing in.
+                finish()
+            }
         }
     }
 
@@ -100,6 +136,7 @@ class MainActivity : FlutterActivity() {
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     companion object {
+        const val EXTRA_REQUEST_MIC = "com.keshabstudios.typegenius.REQUEST_MIC"
         private const val CHANNEL = "com.keshabstudios.typegenius/ime"
         private const val REQUEST_MIC = 4242
     }

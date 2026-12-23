@@ -1,3 +1,4 @@
+import com.keshabstudios.typegenius.VoiceDictation
 import com.keshabstudios.typegenius.EmojiCatalog
 import com.keshabstudios.typegenius.SmartUtilitiesEngine
 import com.keshabstudios.typegenius.SuggestionCorpus
@@ -64,6 +65,15 @@ fun main() {
     check(hiNext.contains("ठीक"), "HI bigram मैं -> ठीक: $hiNext")
     val hiCands = Transliteration.candidates("nam", "hi")
     check(hiCands.size >= 2, "HI candidates: $hiCands")
+
+    // 8. Voice dictation: spacing and recovery
+    check(VoiceDictation.join("", "hello", "en") == "Hello", "voice capital")
+    check(VoiceDictation.join("আমি", "ভালো আছি", "bn") == " ভালো আছি", "voice spacing")
+    check(VoiceDictation.join("আছি", "দাড়ি", "bn") == "।", "voice dari attaches")
+    check(VoiceDictation.onError(7, true, 0, 0) == VoiceDictation.Action.LISTEN_AGAIN, "silence restarts")
+    check(VoiceDictation.onError(7, true, 2, 0) == VoiceDictation.Action.PAUSE, "long silence pauses")
+    check(VoiceDictation.onError(12, true, 0, 0) == VoiceDictation.Action.NEXT_ENGINE, "language falls back")
+    check(VoiceDictation.onError(2, false, 0, 0) == VoiceDictation.Action.FAIL, "network fails")
 
     println("PURE_IME_CHECK=OK")
 }

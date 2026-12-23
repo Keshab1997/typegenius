@@ -17,9 +17,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
@@ -48,7 +45,7 @@ import kotlin.math.roundToInt
  * and keeps all typing, transliteration, suggestion, AI Key Hub, clipboard,
  * voice, and privacy behaviors intact.
  */
-internal enum class PanelKind { KEYBOARD, EMOJI, CLIPBOARD, AI, MORE, SNIPPETS, EDIT }
+internal enum class PanelKind { KEYBOARD, EMOJI, CLIPBOARD, AI, MORE, SNIPPETS, EDIT, VOICE }
 internal enum class EmojiTab(val label: String) {
     RECENT("Recent"),
     SMILEYS("Faces"),
@@ -158,7 +155,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             deleteHandler.postDelayed(this, 52L)
         }
     }
-    internal var speechRecognizer: SpeechRecognizer? = null
+    internal val voice by lazy { VoiceController(this) }
 
     // ------------------------------------------------------------ lifecycle
 
@@ -224,6 +221,10 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
         cachedRecentWords = ImePrefs.recentWords(this).toMutableList()
         sensitive = attribute?.let { isSensitive(it) } ?: false
+        if (!restarting || sensitive) {
+            voice.stop()
+            if (currentKind == PanelKind.VOICE) showKeyboard()
+        }
         val inputClass = (attribute?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         numpadMode = inputClass == InputType.TYPE_CLASS_NUMBER ||
             inputClass == InputType.TYPE_CLASS_PHONE ||
@@ -278,6 +279,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             PanelKind.AI -> openAiPanel(animate = false)
             PanelKind.MORE -> openMorePanel(animate = false)
             PanelKind.SNIPPETS -> openSnippetsPanel(animate = false)
+            PanelKind.VOICE -> showKeyboard()
             PanelKind.EDIT -> openEditPanel(animate = false)
         }
     }
@@ -287,6 +289,10 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (currentKind == PanelKind.VOICE) {
+            voice.onSelectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+            return
+        }
         // Preserve active composing word across our own commitText() cursor updates so
         // Bengali/Hindi transliteration flushes cleanly and suggestions never flicker.
         // Only clear when text is selected or the cursor actually moved elsewhere.
@@ -304,7 +310,20 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
+    override fun onFinishInputView(finishingInput: Boolean) {
+        voice.stop()
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onWindowHidden() {
+        // Never keep the microphone open behind a hidden keyboard.
+        voice.stop()
+        if (currentKind == PanelKind.VOICE) showKeyboard()
+        super.onWindowHidden()
+    }
+
     override fun onFinishInput() {
+        voice.stop()
         stopDeleteRepeat()
         persistHabitsIfDirty()
         super.onFinishInput()
@@ -326,8 +345,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
         mainHandler.removeCallbacksAndMessages(null)
         deleteHandler.removeCallbacksAndMessages(null)
-        speechRecognizer?.destroy()
-        speechRecognizer = null
+        voice.stop()
         super.onDestroy()
     }
 
@@ -1467,6 +1485,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     internal fun showPanel(view: View, kind: PanelKind, animate: Boolean = true) {
         val container = panelContainer ?: return
+        if (kind != PanelKind.VOICE) voice.stop()
         currentKind = kind
         syncToolbarActiveHighlights()
         val targetHeight = if (kind == PanelKind.AI) {

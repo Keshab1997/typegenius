@@ -125,8 +125,11 @@ writes and Dart reads back (`flutter.clipboardHistory`).
 
 ## Next steps (deliberately not in this batch)
 
-1. Add a CI job for this app (`flutter analyze && flutter test` + an
-   `android-actions` APK build) — workflow changes need the captain's go-ahead.
+1. ~~CI job~~ **Done** — all six `flutter-builder` caller workflows are in
+   `.github/workflows/` plus the v1.19.2 agent pack in `tool/`. Most are
+   manual-only (`workflow_dispatch`); the web preview refreshes on pushes.
+   Signed builds need the repo secrets listed under
+   [CI workflows & agent pack](#ci-workflows--agent-pack).
 2. Device QA pass over §13 of the original brief; tune key heights/suggestion quality.
 3. Release signing config (`key.properties` stays out of git) for Play/AppGallery.
 4. Optional: native streaming (`stream:true` → `meta/delta/done` SSE) in the
@@ -148,3 +151,38 @@ Then: open the app → onboarding → *Open keyboard settings* → enable
 
 > No secrets are committed here. `local.properties`, `key.properties`,
 > `*.jks/*.keystore` and `google-services.json` are git-ignored by template.
+
+## CI workflows & agent pack
+
+Adapted from [`Keshab1997/flutter-builder`](https://github.com/Keshab1997/flutter-builder)
+(`examples/project-workflows/`, pinned to `v1.19.2`) and its agent pack
+(`scripts/install-agent-pack.sh`):
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ci.yml` | manual | format check + analyze + tests |
+| `manual-build.yml` | manual (apk/aab choice) | build artifact, 14-day retention |
+| `publish-release.yml` | manual | signed AAB + GitHub Release (+ optional Play internal) |
+| `widget-tests.yml` | manual | widget-test diagnostics for a target |
+| `ui-screenshots.yml` | manual | CI photographs screens (`tool/see_screen.py`) |
+| `web-preview.yml` | push + manual | settings-app web build to GitHub Pages `preview/<branch>` |
+
+Agent tools live in `tool/`: `preflight.py` (run before every push),
+`agent_loop.py` (check + commit + push), `ci_watch.py`, `see_screen.py`,
+`local_screenshots.py`, and the `screenshots/` harness (`shot_registry.dart`
+is this app's file to fill in with real screens).
+
+Repo secrets these workflows expect (Settings → Secrets and variables →
+Actions — add them there, never in git):
+
+- `ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
+  — signed builds (`manual-build`, `publish-release`); see flutter-builder's
+  `docs/ANDROID_SIGNING.md`. Without them, use the debug-signed APK from a
+  manual build run.
+- `AI_HUB_GIT_READ_TOKEN` — optional; only for private git Dart dependencies
+  (TypeGenius has none today).
+- Google Play upload (optional, in `publish-release`) additionally needs the
+  service-account secret from flutter-builder's
+  `docs/PLAY_SERVICE_ACCOUNT_SETUP.md`, plus `distribution/whatsnew/` notes.
+- Web preview one-time setup: Settings → Pages → Deploy from a branch →
+  `gh-pages` (root); the first run creates that branch.

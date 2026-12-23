@@ -37,7 +37,10 @@ object ImePrefs {
     private const val LEGACY_CLIPBOARD_KEY = "flutter.clipboardHistory"
     private const val RECENT_WORDS_KEY = "typegenius_recent_words"
     private const val RECENT_EMOJI_KEY = "typegenius_recent_emojis"
+    private const val HABITS_KEY = "typegenius_habits_v1"
+    private const val SNIPPETS_JSON_KEY = "pinnedSnippets"
     private const val MAX_CLIPBOARD_ITEMS = 20
+    private const val MAX_SNIPPETS = 20
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -184,5 +187,50 @@ object ImePrefs {
     fun addRecentEmoji(context: Context, emoji: String) {
         val merged = (listOf(emoji) + recentEmojis(context)).distinct().take(24)
         prefs(context).edit().putStringSet(RECENT_EMOJI_KEY, merged.toSet()).apply()
+    }
+
+    fun loadHabits(context: Context): String = try {
+        prefs(context).getString(HABITS_KEY, "") ?: ""
+    } catch (_: ClassCastException) {
+        ""
+    }
+
+    fun saveHabits(context: Context, serialized: String) {
+        prefs(context).edit().putString(HABITS_KEY, serialized).apply()
+    }
+
+    fun clearHabits(context: Context) {
+        prefs(context).edit().remove(HABITS_KEY).remove(RECENT_WORDS_KEY).apply()
+    }
+
+    fun loadSnippets(context: Context): MutableList<String> {
+        val out = mutableListOf<String>()
+        val raw = try {
+            prefs(context).getString(KEY, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONObject(raw).optJSONArray(SNIPPETS_JSON_KEY)
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i, "")
+                        if (item.isNotBlank() && item !in out) out.add(item)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return out
+    }
+
+    fun saveSnippets(context: Context, snippets: List<String>) {
+        val trimmed = snippets.filter { it.isNotBlank() }.distinct().take(MAX_SNIPPETS)
+        updateJson(context) { json ->
+            val arr = JSONArray()
+            trimmed.forEach { arr.put(it) }
+            json.put(SNIPPETS_JSON_KEY, arr)
+        }
     }
 }

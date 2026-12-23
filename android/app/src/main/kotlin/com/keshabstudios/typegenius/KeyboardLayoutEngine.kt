@@ -570,6 +570,7 @@ object KeyboardLayoutEngine {
         symbolsMode: Boolean,
         languageName: String,
         languageCode: String = "en",
+        adaptiveSpaceBoost: Float = 0f,
     ): List<KeySpec> = listOf(
         KeySpec(
             id = "mode_toggle",
@@ -611,7 +612,7 @@ object KeyboardLayoutEngine {
             label = languageName,
             action = KeyAction.SPACE,
             style = KeyStyle.SPACE,
-            weight = WEIGHT_SPACE_KEY,
+            weight = WEIGHT_SPACE_KEY + adaptiveSpaceBoost.coerceIn(0f, 0.16f),
             contentDescription = "Space, $languageName",
         ),
         KeySpec(
@@ -647,6 +648,7 @@ object KeyboardLayoutEngine {
         symbolPage: Int = 1,
         languageName: String = "English",
         languageCode: String = "en",
+        adaptiveSpaceBoost: Float = 0f,
     ): List<RowLayout> {
         val rows = ArrayList<RowLayout>(5)
         var y = metrics.topPadPx
@@ -682,10 +684,10 @@ object KeyboardLayoutEngine {
             y += evenRowH + metrics.vGapPx
             rows.add(layoutModifierRow(row3Pair.first, row3Pair.second, backspaceKeySpec(), metrics, evenRowH, y))
             y += evenRowH + metrics.vGapPx
-            rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = true, languageName = languageName, languageCode = languageCode), metrics, lastSymH, y))
+            rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = true, languageName = languageName, languageCode = languageCode, adaptiveSpaceBoost = adaptiveSpaceBoost), metrics, lastSymH, y))
             return rows
         }
-        rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = false, languageName = languageName, languageCode = languageCode), metrics, metrics.rowHeightPx, y))
+        rows.add(layoutWeightedRow(bottomRowSpecs(symbolsMode = false, languageName = languageName, languageCode = languageCode, adaptiveSpaceBoost = adaptiveSpaceBoost), metrics, metrics.rowHeightPx, y))
         return rows
     }
 }

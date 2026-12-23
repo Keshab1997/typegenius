@@ -88,6 +88,14 @@ object ImePrefs {
         updateJson(context) { it.put("language", code) }
     }
 
+    fun saveHeightFactor(context: Context, factor: Float) {
+        updateJson(context) { it.put("keyboardHeightFactor", factor.toDouble()) }
+    }
+
+    fun saveNumberRow(context: Context, enabled: Boolean) {
+        updateJson(context) { it.put("numberRow", enabled) }
+    }
+
     fun recordAiUsage(context: Context, currentCount: Int, model: String) {
         updateJson(context) {
             it.put("aiUsageCount", currentCount + 1)

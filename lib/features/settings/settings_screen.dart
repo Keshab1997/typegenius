@@ -247,6 +247,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'Keyboard height: ${settings.keyboardHeightFactor.toStringAsFixed(2)}×',
           style: Theme.of(context).textTheme.titleMedium,
         ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: <Widget>[
+            for (final (label, factor) in const <(String, double)>[
+              ('Short', 0.88),
+              ('Normal', 1.00),
+              ('Tall', 1.15),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected:
+                    (settings.keyboardHeightFactor <= 0.93 &&
+                        label == 'Short') ||
+                    (settings.keyboardHeightFactor >= 1.08 &&
+                        label == 'Tall') ||
+                    (settings.keyboardHeightFactor > 0.93 &&
+                        settings.keyboardHeightFactor < 1.08 &&
+                        label == 'Normal'),
+                onSelected: (_) => widget.onChanged(
+                  settings.copyWith(keyboardHeightFactor: factor),
+                ),
+              ),
+          ],
+        ),
         Slider(
           value: settings.keyboardHeightFactor,
           min: 0.85,
@@ -256,52 +281,124 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: (v) =>
               widget.onChanged(settings.copyWith(keyboardHeightFactor: v)),
         ),
-        // Live-ish preview using the exact keyboard palette.
+        // Live-ish preview matching the Gboard-inspired native IME palette.
         Container(
           decoration: BoxDecoration(
             color: previewDark
-                ? const Color(0xFF111827)
-                : const Color(0xFFEDF1F7),
-            borderRadius: BorderRadius.circular(16),
+                ? const Color(0xFF202124)
+                : const Color(0xFFF0F1F5),
+            borderRadius: BorderRadius.circular(14),
           ),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(10),
           child: Column(
             children: <Widget>[
-              for (final row in <List<String>>[
-                <String>['Q', 'W', 'E', 'R', 'T', 'Y'],
-                <String>['A', 'S', 'D', 'F', 'G', 'H'],
-              ])
-                Row(
-                  children: <Widget>[
-                    for (final key in row)
-                      Expanded(
-                        child: Container(
-                          margin: const EdgeInsets.all(3),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: previewDark
-                                ? const Color(0xFF374151)
-                                : const Color(0xFFE5E7EB),
-                            borderRadius: BorderRadius.circular(10),
+              for (final (idx, row) in <List<String>>[
+                <String>['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+                <String>['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+              ].indexed)
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: idx == 1 ? 14 : 0),
+                  child: Row(
+                    children: <Widget>[
+                      for (final key in row)
+                        Expanded(
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 2,
+                              vertical: 3,
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: previewDark
+                                  ? const Color(0xFF3C4043)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              key,
+                              style: TextStyle(
+                                color: previewDark
+                                    ? Colors.white
+                                    : const Color(0xFF202124),
+                              ),
+                            ),
                           ),
-                          child: Text(key),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 3),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: previewDark
+                            ? const Color(0xFF303134)
+                            : const Color(0xFFD9DCE3),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '?123',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: previewDark
+                              ? Colors.white
+                              : const Color(0xFF202124),
                         ),
                       ),
-                  ],
-                ),
-              Container(
-                margin: const EdgeInsets.only(top: 6),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Color(settings.accentColorValue),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Text(
-                  'space',
-                  style: TextStyle(color: Colors.white),
-                ),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 5,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: previewDark
+                            ? const Color(0xFF3C4043)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        settings.language.nativeLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: previewDark
+                              ? const Color(0xFFBDC1C6)
+                              : const Color(0xFF5F6368),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Color(
+                          settings.accentColorValue == 0xFF8B5CF6
+                              ? 0xFF7C3AED
+                              : settings.accentColorValue,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(
+                        Icons.keyboard_return,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

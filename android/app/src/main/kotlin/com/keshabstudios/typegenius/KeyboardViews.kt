@@ -1,0 +1,454 @@
+package com.keshabstudios.typegenius
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.TextView
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Callback interface separating lightweight key rendering from IME input logic.
+ */
+interface KeyListener {
+    fun onKeyPressFeedback(view: View)
+    fun onKeyTap(spec: KeySpec)
+    fun onAlternateSelected(text: String)
+    fun onBackspaceRepeatStart()
+    fun onBackspaceRepeatStop()
+}
+
+/**
+ * Custom lightweight Android [View] representing one keyboard keycap.
+ * Avoids android.widget.Button default padding, minWidth, minHeight, caps
+ * transforms, and Material elevation overhead.
+ */
+@SuppressLint("ViewConstructor")
+class KeyCapView(
+    context: Context,
+    val spec: KeySpec,
+    private val metrics: KeyboardMetrics,
+    private val palette: KeyboardPalette,
+    private val shiftActive: Boolean,
+    private val capsLock: Boolean,
+    private val imeAction: Int,
+    private val listener: KeyListener,
+) : View(context) {
+
+    private val density = metrics.density
+    private val shadowHeightPx = max(1, ((if (palette.isDark) 1.0f else 1.25f) * density).roundToInt())
+    private val cornerPx = metrics.cornerRadiusPx.toFloat()
+
+    private val normalBg: Drawable
+    private val pressedBg: Drawable
+    private val iconDrawable: Drawable?
+
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private var keyPressed = false
+    private var longPressTriggered = false
+    private var altPopup: PopupWindow? = null
+    private var altItems: List<TextView> = emptyList()
+    private var selectedAltIndex = -1
+    private var downRawX = 0f
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val longPressRunnable = Runnable {
+        if (!keyPressed) return@Runnable
+        if (spec.action == KeyAction.BACKSPACE) {
+            longPressTriggered = true
+            listener.onBackspaceRepeatStart()
+        } else if (spec.alternates.isNotEmpty()) {
+            longPressTriggered = true
+            showAlternatePopup()
+        }
+    }
+
+    init {
+        isClickable = true
+        isFocusable = false
+        contentDescription = spec.contentDescription
+
+        val (baseFill, pressFill, shadowCol) = when (spec.style) {
+            KeyStyle.LETTER, KeyStyle.SPACE ->
+                Triple(palette.normalKeyBg, palette.normalKeyPressedBg, palette.normalKeyShadow)
+            KeyStyle.NUMBER, KeyStyle.PUNCT ->
+                Triple(palette.normalKeyBg, palette.normalKeyPressedBg, palette.normalKeyShadow)
+            KeyStyle.SPECIAL ->
+                Triple(palette.specialKeyBg, palette.specialKeyPressedBg, palette.specialKeyShadow)
+            KeyStyle.SHIFT -> if (shiftActive || capsLock) {
+                Triple(palette.shiftActiveBg, palette.specialKeyPressedBg, palette.specialKeyShadow)
+            } else {
+                Triple(palette.specialKeyBg, palette.specialKeyPressedBg, palette.specialKeyShadow)
+            }
+            KeyStyle.ENTER ->
+                Triple(palette.enterKeyBg, palette.enterKeyPressedBg, palette.specialKeyShadow)
+        }
+
+        normalBg = KeyboardTheme.keyCapDrawable(baseFill, shadowCol, cornerPx, shadowHeightPx)
+        pressedBg = KeyboardTheme.keyCapDrawable(pressFill, shadowCol, cornerPx, shadowHeightPx)
+
+        val fgColor = when (spec.style) {
+            KeyStyle.ENTER -> palette.enterIconColor
+            KeyStyle.SHIFT -> if (shiftActive || capsLock) palette.aiAccent else palette.mainText
+            KeyStyle.SPACE -> palette.secondaryText
+            KeyStyle.SPECIAL -> palette.mainText
+            else -> palette.mainText
+        }
+
+        labelPaint.color = fgColor
+        labelPaint.textSize = sp(
+            when (spec.style) {
+                KeyStyle.LETTER -> if (spec.label.length > 2) metrics.specialTextSp else metrics.letterTextSp
+                KeyStyle.NUMBER -> metrics.numberTextSp
+                KeyStyle.SPACE -> metrics.spaceLabelSp
+                KeyStyle.SPECIAL -> metrics.specialTextSp
+                KeyStyle.PUNCT -> metrics.letterTextSp
+                else -> metrics.specialTextSp
+            },
+        )
+        if (spec.style == KeyStyle.SPECIAL || spec.style == KeyStyle.SPACE) {
+            labelPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+
+        hintPaint.color = KeyboardTheme.withAlpha(palette.secondaryText, 0xAD)
+        hintPaint.textSize = sp(metrics.hintTextSp)
+
+        iconDrawable = when (spec.icon) {
+            KeyIcon.SHIFT -> KeyboardIcons.shift(fgColor, shiftActive, capsLock)
+            KeyIcon.BACKSPACE -> KeyboardIcons.backspace(fgColor)
+            KeyIcon.EMOJI -> KeyboardIcons.emoji(palette.secondaryText)
+            KeyIcon.GLOBE -> KeyboardIcons.globe(palette.secondaryText)
+            KeyIcon.ENTER -> KeyboardIcons.enter(palette.enterIconColor, imeAction)
+            KeyIcon.NONE -> null
+        }
+    }
+
+    private fun sp(value: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
+
+    override fun onDraw(canvas: Canvas) {
+        val bg = if (keyPressed) pressedBg else normalBg
+        bg.setBounds(0, 0, width, height)
+        bg.draw(canvas)
+
+        val faceHeight = height - shadowHeightPx
+        val cx = width / 2f
+        val cy = faceHeight / 2f
+
+        if (spec.hint.isNotEmpty() && width >= (24 * density)) {
+            val padEnd = (4.5f * density)
+            val padTop = (3.4f * density) - hintPaint.fontMetrics.ascent * 0.82f
+            canvas.drawText(spec.hint, width - padEnd, padTop, hintPaint)
+        }
+
+        if (iconDrawable != null) {
+            val iconSize = metrics.keyIconSizePx.coerceAtMost((minOf(width, faceHeight) * 0.62f).roundToInt())
+            val half = iconSize / 2
+            val top = (cy - half).roundToInt()
+            val left = (cx - half).roundToInt()
+            iconDrawable.setBounds(left, top, left + iconSize, top + iconSize)
+            iconDrawable.draw(canvas)
+        } else if (spec.label.isNotEmpty()) {
+            val fm = labelPaint.fontMetrics
+            // Optical vertical centering slightly accounts for baseline metrics on Latin & Indic scripts.
+            val baseline = cy - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(spec.label, cx, baseline, labelPaint)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                keyPressed = true
+                longPressTriggered = false
+                downRawX = event.rawX
+                invalidate()
+                animate().cancel()
+                animate().scaleX(0.955f).scaleY(0.955f).setDuration(35L).start()
+                listener.onKeyPressFeedback(this)
+
+                if (spec.action == KeyAction.BACKSPACE) {
+                    handler.postDelayed(longPressRunnable, 380L)
+                } else if (spec.alternates.isNotEmpty()) {
+                    handler.postDelayed(longPressRunnable, 340L)
+                }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (altPopup != null && altItems.isNotEmpty()) {
+                    updateAlternateSelection(event.rawX)
+                } else if (abs(event.rawX - downRawX) > width * 1.4f || event.y < -height || event.y > height * 2f) {
+                    handler.removeCallbacks(longPressRunnable)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPressRunnable)
+                val wasAlt = altPopup != null
+                val chosenAlt = if (wasAlt && selectedAltIndex in spec.alternates.indices) {
+                    spec.alternates[selectedAltIndex]
+                } else {
+                    null
+                }
+                dismissAlternatePopup()
+                resetVisualState()
+                if (spec.action == KeyAction.BACKSPACE) {
+                    listener.onBackspaceRepeatStop()
+                    if (!longPressTriggered) listener.onKeyTap(spec)
+                } else if (chosenAlt != null) {
+                    listener.onAlternateSelected(chosenAlt)
+                } else if (!longPressTriggered) {
+                    listener.onKeyTap(spec)
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPressRunnable)
+                dismissAlternatePopup()
+                resetVisualState()
+                if (spec.action == KeyAction.BACKSPACE) {
+                    listener.onBackspaceRepeatStop()
+                }
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(longPressRunnable)
+        dismissAlternatePopup()
+        super.onDetachedFromWindow()
+    }
+
+    private fun resetVisualState() {
+        keyPressed = false
+        invalidate()
+        animate().cancel()
+        animate().scaleX(1f).scaleY(1f).setDuration(60L).start()
+    }
+
+    private fun showAlternatePopup() {
+        val alts = spec.alternates
+        if (alts.isEmpty() || !isAttachedToWindow) return
+        selectedAltIndex = 0
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val padH = (6 * density).roundToInt()
+            val padV = (5 * density).roundToInt()
+            setPadding(padH, padV, padH, padV)
+            background = KeyboardTheme.roundedRect(
+                palette.popupBg,
+                (10 * density),
+                palette.popupStroke,
+                max(1, (0.75f * density).roundToInt()),
+            )
+            elevation = 6 * density
+        }
+        val itemViews = ArrayList<TextView>(alts.size)
+        val itemW = max((32 * density).roundToInt(), width)
+        val itemH = (36 * density).roundToInt()
+        for ((idx, ch) in alts.withIndex()) {
+            val tv = TextView(context).apply {
+                text = ch
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                gravity = Gravity.CENTER
+                setTextColor(if (idx == 0) palette.enterIconColor else palette.mainText)
+                background = if (idx == 0) {
+                    KeyboardTheme.roundedRect(palette.aiAccent, 7 * density)
+                } else {
+                    null
+                }
+                layoutParams = LinearLayout.LayoutParams(itemW, itemH)
+            }
+            row.addView(tv)
+            itemViews.add(tv)
+        }
+        altItems = itemViews
+        row.measure(
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+        )
+        val popup = PopupWindow(row, row.measuredWidth, row.measuredHeight, false).apply {
+            isOutsideTouchable = false
+            isTouchable = false
+        }
+        altPopup = popup
+
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val desiredX = loc[0] + width / 2 - row.measuredWidth / 2
+        val maxX = resources.displayMetrics.widthPixels - row.measuredWidth - (6 * density).roundToInt()
+        val xOff = desiredX.coerceIn((6 * density).roundToInt(), maxX.coerceAtLeast((6 * density).roundToInt()))
+        val yOff = loc[1] - row.measuredHeight - (6 * density).roundToInt()
+        try {
+            popup.showAtLocation(this, Gravity.TOP or Gravity.START, xOff, yOff.coerceAtLeast(0))
+        } catch (_: Exception) {
+            dismissAlternatePopup()
+        }
+    }
+
+    private fun updateAlternateSelection(rawX: Float) {
+        val views = altItems
+        if (views.isEmpty()) return
+        var best = 0
+        var bestDist = Float.MAX_VALUE
+        val loc = IntArray(2)
+        for (i in views.indices) {
+            views[i].getLocationOnScreen(loc)
+            val center = loc[0] + views[i].width / 2f
+            val dist = abs(rawX - center)
+            if (dist < bestDist) {
+                bestDist = dist
+                best = i
+            }
+        }
+        if (best != selectedAltIndex) {
+            selectedAltIndex = best
+            for (i in views.indices) {
+                val active = i == best
+                views[i].setTextColor(if (active) palette.enterIconColor else palette.mainText)
+                views[i].background = if (active) {
+                    KeyboardTheme.roundedRect(palette.aiAccent, 7 * density)
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    private fun dismissAlternatePopup() {
+        try {
+            altPopup?.dismiss()
+        } catch (_: Exception) {
+        }
+        altPopup = null
+        altItems = emptyList()
+        selectedAltIndex = -1
+    }
+}
+
+/**
+ * Lightweight ViewGroup laying out one keyboard row using exact pixel frames from
+ * [KeyboardLayoutEngine]. Routes touches landing in the narrow visual gaps to the
+ * nearest keycap so typing has zero dead zones.
+ */
+@SuppressLint("ViewConstructor")
+class KeyboardRowView(
+    context: Context,
+    private val rowLayout: RowLayout,
+    private val metrics: KeyboardMetrics,
+    palette: KeyboardPalette,
+    shiftActive: Boolean,
+    capsLock: Boolean,
+    imeAction: Int,
+    listener: KeyListener,
+) : ViewGroup(context) {
+
+    private var activeTouchChild: View? = null
+
+    init {
+        clipChildren = false
+        clipToPadding = false
+        for (frame in rowLayout.keys) {
+            addView(
+                KeyCapView(
+                    context = context,
+                    spec = frame.spec,
+                    metrics = metrics,
+                    palette = palette,
+                    shiftActive = shiftActive,
+                    capsLock = capsLock,
+                    imeAction = imeAction,
+                    listener = listener,
+                ),
+            )
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = metrics.contentWidthPx
+        val h = rowLayout.rowHeightPx
+        for (i in 0 until childCount) {
+            val frame = rowLayout.keys[i]
+            getChildAt(i).measure(
+                MeasureSpec.makeMeasureSpec(frame.widthPx, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(frame.heightPx, MeasureSpec.EXACTLY),
+            )
+        }
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        for (i in 0 until childCount) {
+            val frame = rowLayout.keys[i]
+            getChildAt(i).layout(frame.leftPx, 0, frame.rightPx, frame.heightPx)
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (childCount == 0) return false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val target = findNearestKey(ev.x)
+                activeTouchChild = target
+                val copy = MotionEvent.obtain(ev)
+                copy.offsetLocation(-target.left.toFloat(), -target.top.toFloat())
+                val handled = target.dispatchTouchEvent(copy)
+                copy.recycle()
+                return handled
+            }
+            else -> {
+                val target = activeTouchChild ?: return super.dispatchTouchEvent(ev)
+                val copy = MotionEvent.obtain(ev)
+                copy.offsetLocation(-target.left.toFloat(), -target.top.toFloat())
+                val handled = target.dispatchTouchEvent(copy)
+                copy.recycle()
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    activeTouchChild = null
+                }
+                return handled
+            }
+        }
+    }
+
+    private fun findNearestKey(x: Float): View {
+        var bestIdx = 0
+        var bestDist = Float.MAX_VALUE
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val dist = when {
+                x < child.left -> child.left - x
+                x > child.right -> x - child.right
+                else -> 0f
+            }
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIdx = i
+            }
+        }
+        return getChildAt(bestIdx)
+    }
+}

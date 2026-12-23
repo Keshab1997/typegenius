@@ -48,116 +48,117 @@ import kotlin.math.roundToInt
  * and keeps all typing, transliteration, suggestion, AI Key Hub, clipboard,
  * voice, and privacy behaviors intact.
  */
+internal enum class PanelKind { KEYBOARD, EMOJI, CLIPBOARD, AI, MORE, SNIPPETS, EDIT }
+internal enum class EmojiTab(val label: String) {
+    RECENT("Recent"),
+    SMILEYS("Faces"),
+    HANDS("Hands"),
+    HEARTS("Hearts"),
+    FOOD("Food"),
+    OBJECTS("More"),
+    KAOMOJI("Kaomoji"),
+}
+
+internal data class AiActionDef(val label: String, val feature: String, val instruction: String)
+
 class TypeGeniusIME : InputMethodService(), KeyListener {
 
-    private enum class PanelKind { KEYBOARD, EMOJI, CLIPBOARD, AI, MORE, SNIPPETS, EDIT }
-    private enum class EmojiTab(val label: String) {
-        RECENT("Recent"),
-        SMILEYS("Faces"),
-        HANDS("Hands"),
-        HEARTS("Hearts"),
-        FOOD("Food"),
-        OBJECTS("More"),
-        KAOMOJI("Kaomoji"),
-    }
 
-    private data class AiActionDef(val label: String, val feature: String, val instruction: String)
-
-    private var cfg: ImeSettings = ImeSettings()
-    private var languageCode: String = "en"
-    private var bnInputMode: String = "phonetic" // "phonetic" (ABC->বাংলা) or "native" (কখ)
-    private var hiInputMode: String = "phonetic" // "phonetic" (ABC->हिन्दी) or "native" (कख)
-    private var incognitoMode = false
-    private var numpadMode = false
-    private var phoneNumpadMode = false
-    private var activeClipTag: SmartUtilitiesEngine.ClipTag = SmartUtilitiesEngine.ClipTag.ALL
-    private var emojiSearchQuery: String = ""
-    private var pendingOtp: String? = null
-    private var pendingOtpAtMs: Long = 0L
-    private var clipListenerRegistered = false
-    private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+    internal var cfg: ImeSettings = ImeSettings()
+    internal var languageCode: String = "en"
+    internal var bnInputMode: String = "phonetic" // "phonetic" (ABC->বাংলা) or "native" (কখ)
+    internal var hiInputMode: String = "phonetic" // "phonetic" (ABC->हिन्दी) or "native" (कख)
+    internal var incognitoMode = false
+    internal var numpadMode = false
+    internal var phoneNumpadMode = false
+    internal var activeClipTag: SmartUtilitiesEngine.ClipTag = SmartUtilitiesEngine.ClipTag.ALL
+    internal var emojiSearchQuery: String = ""
+    internal var pendingOtp: String? = null
+    internal var pendingOtpAtMs: Long = 0L
+    internal var clipListenerRegistered = false
+    internal val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
         handleClipboardChanged()
     }
-    private var shifted = false
-    private var capsLock = false
-    private var lastShiftTapMs = 0L
-    private var symbols = false
-    private var symbolPage = 1
-    private var sensitive = false
-    private var toolbarExpanded = false
-    private var userPinnedExpanded = false
-    private var activeEmojiTab = EmojiTab.SMILEYS
-    private val currentWord = StringBuilder()
-    private var lastCommittedWord: String = ""
-    private var cachedRecentWords: MutableList<String> = mutableListOf()
-    private val habits = SmartHabitEngine()
-    private var appContext: AppContext = AppContext.GENERAL
-    private var activeEntity: SmartEntity? = null
-    private var lastKeyTapMs: Long = 0L
-    private var lastSpaceTapMs: Long = 0L
-    private var pendingUndo: UndoRecord? = null
-    private var swipeDeletedBuffer = StringBuilder()
-    private var editSelectMode = false
-    private var composingActive = false
-    private var activePackageName: String = ""
-    private var oneHandedMode: OneHandedMode = OneHandedMode.OFF
-    private var customMacros: MutableList<TextMacro> = mutableListOf()
-    private var perAppLangs: MutableMap<String, AppLanguageChoice> = LinkedHashMap()
-    private var lastGlideCenters: Map<Char, Pair<Float, Float>> = emptyMap()
-    private var lastLetterRowTopY: Float = 0f
-    private var lastLetterRowBottomY: Float = 0f
-    private var lastRow3TopY: Float = 0f
-    private var habitsDirty = false
-    private val saveHabitsRunnable = Runnable { persistHabitsIfDirty() }
-    private var lastUiSignature: String = ""
+    internal var shifted = false
+    internal var capsLock = false
+    internal var lastShiftTapMs = 0L
+    internal var symbols = false
+    internal var symbolPage = 1
+    internal var sensitive = false
+    internal var toolbarExpanded = false
+    internal var userPinnedExpanded = false
+    internal var activeEmojiTab = EmojiTab.SMILEYS
+    internal val currentWord = StringBuilder()
+    internal var lastCommittedWord: String = ""
+    internal var cachedRecentWords: MutableList<String> = mutableListOf()
+    internal val habits = SmartHabitEngine()
+    internal var appContext: AppContext = AppContext.GENERAL
+    internal var activeEntity: SmartEntity? = null
+    internal var lastKeyTapMs: Long = 0L
+    internal var lastSpaceTapMs: Long = 0L
+    internal var pendingUndo: UndoRecord? = null
+    internal var swipeDeletedBuffer = StringBuilder()
+    internal var editSelectMode = false
+    internal var composingActive = false
+    internal var activePackageName: String = ""
+    internal var oneHandedMode: OneHandedMode = OneHandedMode.OFF
+    internal var customMacros: MutableList<TextMacro> = mutableListOf()
+    internal var perAppLangs: MutableMap<String, AppLanguageChoice> = LinkedHashMap()
+    internal var lastGlideCenters: Map<Char, Pair<Float, Float>> = emptyMap()
+    internal var lastLetterRowTopY: Float = 0f
+    internal var lastLetterRowBottomY: Float = 0f
+    internal var lastRow3TopY: Float = 0f
+    internal var habitsDirty = false
+    internal val saveHabitsRunnable = Runnable { persistHabitsIfDirty() }
+    internal var lastUiSignature: String = ""
 
-    private var rootView: LinearLayout? = null
-    private var toolbarStrip: FrameLayout? = null
-    private var toolbarActionsRow: LinearLayout? = null
-    private var suggestionBarRow: LinearLayout? = null
-    private var suggestionSlotsContainer: LinearLayout? = null
-    private val suggestionSlotViews: MutableList<TextView> = mutableListOf()
-    private val suggestionDividers: MutableList<View> = mutableListOf()
-    private var suggestionRowViews: LinearLayout? = null
-    private var sensitiveNoticeView: LinearLayout? = null
-    private var lastRenderedSensitive: Boolean? = null
-    private var lastRenderedSlots: List<String?>? = null
-    private val suggestionPrimaryFont: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
-    private val suggestionSecondaryFont: Typeface by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
-    private var aiToolbarIcon: FrameLayout? = null
-    private var emojiToolbarIcon: FrameLayout? = null
-    private var clipboardToolbarIcon: FrameLayout? = null
-    private var moreToolbarIcon: FrameLayout? = null
-    private var aiSuggestionIcon: FrameLayout? = null
-    private var panelContainer: FrameLayout? = null
-    private var keyboardPanelView: View? = null
-    private var currentKind = PanelKind.KEYBOARD
+    internal var rootView: LinearLayout? = null
+    internal var toolbarStrip: FrameLayout? = null
+    internal var toolbarActionsRow: LinearLayout? = null
+    internal var suggestionBarRow: LinearLayout? = null
+    internal var suggestionSlotsContainer: LinearLayout? = null
+    internal val suggestionSlotViews: MutableList<TextView> = mutableListOf()
+    internal val suggestionDividers: MutableList<View> = mutableListOf()
+    internal var suggestionRowViews: LinearLayout? = null
+    internal var sensitiveNoticeView: LinearLayout? = null
+    internal var lastRenderedSensitive: Boolean? = null
+    internal var lastRenderedSlots: List<String?>? = null
+    internal val suggestionPrimaryFont: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    internal val suggestionSecondaryFont: Typeface by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
+    internal var aiToolbarIcon: FrameLayout? = null
+    internal var emojiToolbarIcon: FrameLayout? = null
+    internal var clipboardToolbarIcon: FrameLayout? = null
+    internal var moreToolbarIcon: FrameLayout? = null
+    internal var aiSuggestionIcon: FrameLayout? = null
+    internal var panelContainer: FrameLayout? = null
+    internal var keyboardPanelView: View? = null
+    internal var currentKind = PanelKind.KEYBOARD
 
     // Cached layout metrics & theme for the current render pass
-    private lateinit var metrics: KeyboardMetrics
-    private lateinit var palette: KeyboardPalette
+    internal lateinit var metrics: KeyboardMetrics
+    internal lateinit var palette: KeyboardPalette
 
     // AI panel state
-    private var aiStatusView: TextView? = null
-    private var aiResultView: TextView? = null
-    private var aiInsertButton: TextView? = null
-    private var aiCopyButton: TextView? = null
-    private var aiRetryButton: TextView? = null
-    private var aiUndoButton: TextView? = null
-    private var lastAction: AiActionDef? = null
-    private var lastOldSelection: String = ""
-    private var lastInsertedText: String = ""
-    private var activeSuggestions: List<String> = emptyList()
+    internal var aiStatusView: TextView? = null
+    internal var aiResultView: TextView? = null
+    internal var aiInsertButton: TextView? = null
+    internal var aiCopyButton: TextView? = null
+    internal var aiRetryButton: TextView? = null
+    internal var aiUndoButton: TextView? = null
+    internal var lastAction: AiActionDef? = null
+    internal var lastOldSelection: String = ""
+    internal var lastInsertedText: String = ""
+    internal var activeSuggestions: List<String> = emptyList()
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val deleteHandler = Handler(Looper.getMainLooper())
-    private val deleteRepeat = object : Runnable {
+    internal val mainHandler = Handler(Looper.getMainLooper())
+    internal val deleteHandler = Handler(Looper.getMainLooper())
+    internal val deleteRepeat = object : Runnable {
         override fun run() {
             deleteOnce()
             deleteHandler.postDelayed(this, 52L)
         }
     }
-    private var speechRecognizer: SpeechRecognizer? = null
+    internal var speechRecognizer: SpeechRecognizer? = null
 
     // ------------------------------------------------------------ lifecycle
 
@@ -309,42 +310,8 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         super.onFinishInput()
     }
 
-    private fun isPrivate(): Boolean = sensitive || incognitoMode
+    internal fun isPrivate(): Boolean = sensitive || incognitoMode
 
-    private fun registerClipListener() {
-        if (clipListenerRegistered) return
-        try {
-            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cb.addPrimaryClipChangedListener(clipChangedListener)
-            clipListenerRegistered = true
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun handleClipboardChanged() {
-        if (isPrivate()) return
-        try {
-            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val text = cb.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()?.take(500).orEmpty()
-            if (text.isBlank()) return
-            val otp = SmartUtilitiesEngine.detectOtp(text)
-            if (otp != null) {
-                // Keep OTP codes strictly transient — never save into persistent clipboard history!
-                pendingOtp = otp
-                pendingOtpAtMs = System.currentTimeMillis()
-                updateSuggestions()
-                return
-            }
-            if (!cfg.clipboardEnabled) return
-            val history = ImePrefs.clipboardHistory(this)
-            ImePrefs.recordClipTimestamp(this, text)
-            if (text !in history) {
-                history.add(0, text)
-                ImePrefs.saveClipboardHistory(this, history)
-            }
-        } catch (_: Exception) {
-        }
-    }
 
     override fun onDestroy() {
         stopDeleteRepeat()
@@ -364,7 +331,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         super.onDestroy()
     }
 
-    private fun isSensitive(info: EditorInfo): Boolean {
+    internal fun isSensitive(info: EditorInfo): Boolean {
         val type = info.inputType
         val variation = type and InputType.TYPE_MASK_VARIATION
         if (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
@@ -379,14 +346,14 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     // -------------------------------------------------------- theme/metrics
 
-    private fun isDark(): Boolean = when (cfg.themeMode) {
+    internal fun isDark(): Boolean = when (cfg.themeMode) {
         "dark" -> true
         "light" -> false
         else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
     }
 
-    private fun refreshMetricsAndPalette() {
+    internal fun refreshMetricsAndPalette() {
         val dm = resources.displayMetrics
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         metrics = KeyboardLayoutEngine.computeMetrics(
@@ -407,13 +374,13 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         )
     }
 
-    private fun currentUiSignature(): String {
+    internal fun currentUiSignature(): String {
         val dm = resources.displayMetrics
         val orient = resources.configuration.orientation
         return "${dm.widthPixels}x${dm.heightPixels}@${dm.density}|$orient|${isDark()}|${cfg.amoledDark}|${cfg.keyBorders}|${cfg.themePreset}|${cfg.accentColor}|${cfg.heightFactor}|${cfg.numberRow}|$languageCode|$bnInputMode|$hiInputMode|${oneHandedMode.name}|$incognitoMode|$numpadMode|$phoneNumpadMode"
     }
 
-    private fun refreshThemeAndGeometry(force: Boolean = false) {
+    internal fun refreshThemeAndGeometry(force: Boolean = false) {
         if (!::metrics.isInitialized || rootView == null) return
         val sig = currentUiSignature()
         if (!force && sig == lastUiSignature) return
@@ -430,9 +397,9 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         syncToolbarMode(animate = false)
     }
 
-    private fun dp(value: Float): Int = (value * metrics.density).roundToInt()
+    internal fun dp(value: Float): Int = (value * metrics.density).roundToInt()
 
-    private fun currentImeAction(): Int {
+    internal fun currentImeAction(): Int {
         val info = currentInputEditorInfo ?: return EditorInfo.IME_ACTION_NONE
         if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
             return EditorInfo.IME_ACTION_NONE
@@ -440,24 +407,24 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         return info.imeOptions and EditorInfo.IME_MASK_ACTION
     }
 
-    private fun isBnNative(): Boolean = languageCode == "bn" && bnInputMode == "native"
-    private fun isBnPhonetic(): Boolean = languageCode == "bn" && bnInputMode != "native"
-    private fun isHiNative(): Boolean = languageCode == "hi" && hiInputMode == "native"
-    private fun isHiPhonetic(): Boolean = languageCode == "hi" && hiInputMode != "native"
+    internal fun isBnNative(): Boolean = languageCode == "bn" && bnInputMode == "native"
+    internal fun isBnPhonetic(): Boolean = languageCode == "bn" && bnInputMode != "native"
+    internal fun isHiNative(): Boolean = languageCode == "hi" && hiInputMode == "native"
+    internal fun isHiPhonetic(): Boolean = languageCode == "hi" && hiInputMode != "native"
 
-    private fun languageDisplayName(code: String): String = when (code) {
+    internal fun languageDisplayName(code: String): String = when (code) {
         "bn" -> if (bnInputMode == "native") "বাংলা (কখ)" else "বাংলা (Abc)"
         "hi" -> if (hiInputMode == "native") "हिन्दी (कख)" else "हिन्दी (Abc)"
         else -> "English"
     }
 
-    private fun languageShortCode(code: String): String = when (code) {
+    internal fun languageShortCode(code: String): String = when (code) {
         "bn" -> "বাং"
         "hi" -> "हि"
         else -> "EN"
     }
 
-    private fun feedback(view: View) {
+    internal fun feedback(view: View) {
         ImeFeedback.tap(
             context = this,
             view = view,
@@ -467,7 +434,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         )
     }
 
-    private fun iconButton(
+    internal fun iconButton(
         icon: Drawable,
         desc: String,
         sizeDp: Float = 36f,
@@ -500,7 +467,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     // --------------------------------------------------- toolbar / suggestions
 
-    private fun rebuildToolbarStrip() {
+    internal fun rebuildToolbarStrip() {
         val root = rootView ?: return
         val old = toolbarStrip
         val strip = buildToolbarStrip()
@@ -514,7 +481,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun buildToolbarStrip(): FrameLayout {
+    internal fun buildToolbarStrip(): FrameLayout {
         val strip = FrameLayout(this).apply {
             setBackgroundColor(palette.keyboardBg)
             layoutParams = LinearLayout.LayoutParams(
@@ -716,7 +683,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         return strip
     }
 
-    private fun syncToolbarMode(animate: Boolean) {
+    internal fun syncToolbarMode(animate: Boolean) {
         val showSuggestions = !toolbarExpanded && (cfg.suggestions || sensitive)
         val expandedView = toolbarActionsRow ?: return
         val compactView = suggestionBarRow ?: return
@@ -740,24 +707,24 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun horizontalGap(widthDp: Float): View = View(this).apply {
+    internal fun horizontalGap(widthDp: Float): View = View(this).apply {
         layoutParams = LinearLayout.LayoutParams(dp(widthDp), 1)
     }
 
-    private fun verticalGap(heightPx: Int): View = View(this).apply {
+    internal fun verticalGap(heightPx: Int): View = View(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, heightPx)
     }
 
     // --------------------------------------------------------- suggestions
 
-    private fun isWordChar(ch: Char): Boolean {
+    internal fun isWordChar(ch: Char): Boolean {
         if (ch.isLetter() || ch == '\'') return true
         val code = ch.code
         // Bengali + Devanagari blocks including vowel signs (কার), hasanta (্), anusvara, chandrabindu.
         return code in 0x0900..0x09FF && ch != '।' && ch != '॥'
     }
 
-    private fun wordBeforeCursor(): String {
+    internal fun wordBeforeCursor(): String {
         val text = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString() ?: return ""
         var end = text.length
         while (end > 0) {
@@ -767,7 +734,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         return text.substring(end)
     }
 
-    private fun updateSuggestions() {
+    internal fun updateSuggestions() {
         val rowViews = suggestionRowViews ?: return
         val noticeView = sensitiveNoticeView ?: return
         if (suggestionSlotViews.size < 3) return
@@ -959,7 +926,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun replaceCurrentWord(replacement: String) {
+    internal fun replaceCurrentWord(replacement: String) {
         val ic = currentInputConnection ?: return
         if (replacement.startsWith("OTP: ")) {
             val code = replacement.removePrefix("OTP: ").trim()
@@ -1037,7 +1004,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         updateSuggestions()
     }
 
-    private fun performSmartEntityAction(entity: SmartEntity, action: String) {
+    internal fun performSmartEntityAction(entity: SmartEntity, action: String) {
         try {
             when (action) {
                 "Copy" -> {
@@ -1074,19 +1041,19 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         updateSuggestions()
     }
 
-    private fun schedulePersistHabits() {
+    internal fun schedulePersistHabits() {
         habitsDirty = true
         mainHandler.removeCallbacks(saveHabitsRunnable)
         mainHandler.postDelayed(saveHabitsRunnable, 2000L)
     }
 
-    private fun persistHabitsIfDirty() {
+    internal fun persistHabitsIfDirty() {
         if (!habitsDirty) return
         habitsDirty = false
         ImePrefs.saveHabits(this, habits.serialize())
     }
 
-    private fun rememberRecentWord(word: String, previousWord: String = "") {
+    internal fun rememberRecentWord(word: String, previousWord: String = "") {
         if (isPrivate() || word.isBlank()) return
         cachedRecentWords.remove(word)
         cachedRecentWords.add(0, word)
@@ -1100,7 +1067,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     // ------------------------------------------------------------ keyboards
 
-    private fun rebuildKeyboardPanel() {
+    internal fun rebuildKeyboardPanel() {
         val panel = buildKeyboardPanel()
         keyboardPanelView = panel
         if (currentKind == PanelKind.KEYBOARD) {
@@ -1109,7 +1076,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun buildKeyboardPanel(): View {
+    internal fun buildKeyboardPanel(): View {
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val useOneHanded = !isLandscape && oneHandedMode != OneHandedMode.OFF && metrics.screenWidthPx > metrics.contentWidthPx
 
@@ -1236,10 +1203,10 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
                 onClick()
             }
         }
-        dock.addView(dockBtn("⤢", "Full width keyboard") { setOneHandedMode(OneHandedMode.OFF) })
+        dock.addView(dockBtn("⤢", "Full width keyboard") { applyOneHandedMode(OneHandedMode.OFF) })
         dock.addView(
             dockBtn(if (oneHandedMode == OneHandedMode.LEFT) "→" else "←", "Switch hand side") {
-                setOneHandedMode(if (oneHandedMode == OneHandedMode.LEFT) OneHandedMode.RIGHT else OneHandedMode.LEFT)
+                applyOneHandedMode(if (oneHandedMode == OneHandedMode.LEFT) OneHandedMode.RIGHT else OneHandedMode.LEFT)
             },
         )
         return LinearLayout(this).apply {
@@ -1259,7 +1226,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun setOneHandedMode(mode: OneHandedMode) {
+    internal fun applyOneHandedMode(mode: OneHandedMode) {
         oneHandedMode = mode
         cfg = cfg.copy(oneHandedMode = mode.name)
         ImePrefs.saveOneHandedMode(this, mode.name)
@@ -1334,29 +1301,6 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun switchLanguageMode(newLang: String, newBnMode: String, newHiMode: String = hiInputMode) {
-        languageCode = newLang
-        bnInputMode = if (newBnMode == "native") "native" else "phonetic"
-        hiInputMode = if (newHiMode == "native") "native" else "phonetic"
-        shifted = false
-        capsLock = false
-        symbols = false
-        symbolPage = 1
-        composingActive = false
-        ImePrefs.saveLanguage(this, languageCode)
-        ImePrefs.saveBnInputMode(this, bnInputMode)
-        ImePrefs.saveHiInputMode(this, hiInputMode)
-        if (!isPrivate() && activePackageName.isNotBlank()) {
-            perAppLangs[activePackageName] = AppLanguageChoice(languageCode, bnInputMode, hiInputMode)
-            ImePrefs.savePerAppLangs(this, TypingExperienceEngine.serializePerAppLangs(perAppLangs))
-        }
-        currentWord.clear()
-        lastCommittedWord = ""
-        pendingUndo = null
-        lastUiSignature = currentUiSignature()
-        rebuildKeyboardPanel()
-        updateSuggestions()
-    }
 
     override fun onEdgeKeyTap(spec: KeySpec, neighborChar: Char?) {
         if (spec.action == KeyAction.CHAR && spec.style == KeyStyle.LETTER &&
@@ -1491,250 +1435,11 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         stopDeleteRepeat()
     }
 
-    private fun handleShiftTap() {
-        val now = System.currentTimeMillis()
-        when {
-            capsLock -> {
-                capsLock = false
-                shifted = false
-            }
-            shifted && (now - lastShiftTapMs) < 320L -> {
-                capsLock = true
-                shifted = true
-            }
-            shifted -> shifted = false
-            else -> shifted = true
-        }
-        lastShiftTapMs = now
-        rebuildKeyboardPanel()
-    }
-
-    private fun stopDeleteRepeat() {
-        deleteHandler.removeCallbacks(deleteRepeat)
-    }
 
     // -------------------------------------------------------------- input
 
-    private fun cycleLanguage() {
-        val next = when (languageCode) {
-            "en" -> "bn"
-            "bn" -> "hi"
-            else -> "en"
-        }
-        switchLanguageMode(next, bnInputMode)
-    }
 
-    private fun applyAutoCapIfNeeded() {
-        if (capsLock || symbols || languageCode != "en") return
-        val before = currentInputConnection?.getTextBeforeCursor(16, 0)?.toString().orEmpty()
-        val shouldCap = TypingExperienceEngine.shouldAutoCapitalize(
-            textBefore = before,
-            languageCode = languageCode,
-            enabled = cfg.autoCap,
-            isCodeOrUrl = (appContext == AppContext.CODE || appContext == AppContext.URL_SEARCH),
-        )
-        if (shouldCap != shifted) {
-            shifted = shouldCap
-            rebuildKeyboardPanel()
-        }
-    }
-
-    private fun commitLetter(text: String) {
-        val ic = currentInputConnection ?: return
-        val now = System.currentTimeMillis()
-        if (!isPrivate() && lastKeyTapMs > 0L) {
-            habits.recordKeyInterval(now - lastKeyTapMs)
-        }
-        lastKeyTapMs = now
-        pendingUndo = null
-
-        val isWordPiece = text.all { isWordChar(it) } && text.isNotEmpty()
-        val isAvroMark = isBnPhonetic() && text.length == 1 && text[0] in setOf(':', '^', '~', '`')
-
-        if (isWordPiece || isAvroMark) {
-            val keepCase = (shifted || capsLock) && (languageCode == "en" || isBnPhonetic() || isHiPhonetic())
-            currentWord.append(if (keepCase) text else text.lowercase())
-            // Resume smart suggestions cleanly when typing if the user had expanded the toolbar.
-            if (userPinnedExpanded && cfg.suggestions && !sensitive) {
-                userPinnedExpanded = false
-            }
-            // Real inline composing text (underlined) for smooth flicker-free Indic phonetic typing!
-            if (isBnPhonetic() || isHiPhonetic()) {
-                ic.setComposingText(currentWord.toString(), 1)
-                composingActive = true
-            } else {
-                ic.commitText(text, 1)
-            }
-        } else {
-            if (composingActive) {
-                ic.finishComposingText()
-                composingActive = false
-            }
-            ic.commitText(text, 1)
-            currentWord.clear()
-        }
-        updateSuggestions()
-    }
-
-    private fun commitSeparator(separator: String) {
-        val ic = currentInputConnection ?: return
-        val now = System.currentTimeMillis()
-        val beforeText = ic.getTextBeforeCursor(8, 0)?.toString().orEmpty()
-
-        // 1. Double-space -> ". " (EN) or "। " (BN/HI)
-        if (separator == " " && currentWord.isEmpty()) {
-            val dbl = TypingExperienceEngine.doubleSpaceReplacement(
-                textBefore = beforeText,
-                elapsedMs = now - lastSpaceTapMs,
-                languageCode = languageCode,
-                bnNative = isBnNative() || isHiNative(),
-                enabled = cfg.doubleSpacePeriod,
-            )
-            if (dbl != null) {
-                ic.deleteSurroundingText(1, 0)
-                ic.commitText(dbl, 1)
-                lastSpaceTapMs = 0L
-                lastCommittedWord = ""
-                applyAutoCapIfNeeded()
-                updateSuggestions()
-                return
-            }
-        }
-        if (separator == " ") lastSpaceTapMs = now else lastSpaceTapMs = 0L
-
-        // 2. Smart punctuation spacing: remove extra trailing space before `, . । ? ! ; :`
-        if (currentWord.isEmpty() && TypingExperienceEngine.shouldTrimSpaceBeforePunct(beforeText, separator)) {
-            ic.deleteSurroundingText(1, 0)
-        }
-
-        val finishedWord = currentWord.toString()
-        val macroMatch = if (separator == " " && !isPrivate() && appContext != AppContext.CODE) {
-            TypingExperienceEngine.matchMacro(finishedWord, customMacros)
-        } else {
-            null
-        }
-        val convertedWord = when {
-            macroMatch != null -> macroMatch.expansion
-            languageCode != "en" && !isBnNative() && !isHiNative() && finishedWord.isNotEmpty() ->
-                Transliteration.convert(finishedWord, languageCode)
-            else -> finishedWord
-        }
-
-        if (macroMatch != null) {
-            if (composingActive) {
-                ic.commitText(convertedWord + separator, 1)
-                composingActive = false
-            } else {
-                if (finishedWord.isNotEmpty()) ic.deleteSurroundingText(finishedWord.length, 0)
-                ic.commitText(convertedWord + separator, 1)
-            }
-            pendingUndo = UndoRecord(UndoRecord.Kind.AUTOCORRECT_REVERT, finishedWord, convertedWord + separator, now)
-        } else {
-            flushTransliteration()
-            ic.commitText(separator, 1)
-            pendingUndo = if (finishedWord.isNotEmpty() && convertedWord != finishedWord) {
-                UndoRecord(UndoRecord.Kind.AUTOCORRECT_REVERT, finishedWord, convertedWord + separator, now)
-            } else {
-                null
-            }
-        }
-
-        if (!isPrivate() && convertedWord.isNotBlank()) {
-            rememberRecentWord(convertedWord, previousWord = lastCommittedWord)
-        }
-        lastCommittedWord = if (separator == " ") convertedWord else ""
-        currentWord.clear()
-        applyAutoCapIfNeeded()
-        updateSuggestions()
-    }
-
-    private fun commitEnter() {
-        val ic = currentInputConnection ?: return
-        val finishedWord = currentWord.toString()
-        val convertedWord = if (languageCode != "en" && !isBnNative() && !isHiNative() && finishedWord.isNotEmpty()) {
-            Transliteration.convert(finishedWord, languageCode)
-        } else {
-            finishedWord
-        }
-        flushTransliteration()
-        if (!isPrivate() && convertedWord.isNotBlank()) {
-            rememberRecentWord(convertedWord, previousWord = lastCommittedWord)
-        }
-        lastCommittedWord = ""
-        currentWord.clear()
-        pendingUndo = null
-        val action = currentImeAction()
-        if (action != EditorInfo.IME_ACTION_NONE &&
-            action != EditorInfo.IME_ACTION_UNSPECIFIED &&
-            ic.performEditorAction(action)
-        ) {
-            updateSuggestions()
-            return
-        }
-        ic.commitText("\n", 1)
-        applyAutoCapIfNeeded()
-        updateSuggestions()
-    }
-
-    private fun flushTransliteration() {
-        val ic = currentInputConnection ?: return
-        if (languageCode == "en" || isBnNative() || isHiNative() || currentWord.isEmpty()) {
-            if (composingActive) {
-                ic.finishComposingText()
-                composingActive = false
-            }
-            return
-        }
-        val word = currentWord.toString()
-        val converted = Transliteration.convert(word, languageCode)
-        if (composingActive) {
-            ic.commitText(converted, 1)
-            composingActive = false
-        } else if (converted != word) {
-            ic.deleteSurroundingText(word.length, 0)
-            ic.commitText(converted, 1)
-        }
-    }
-
-    private fun deleteOnce() {
-        val ic = currentInputConnection ?: return
-        // Immediate Backspace right after transliteration/autocorrect/macro reverts to what the user actually typed!
-        val undo = pendingUndo
-        if (undo != null && undo.kind == UndoRecord.Kind.AUTOCORRECT_REVERT &&
-            undo.replacedWith.isNotEmpty() &&
-            (System.currentTimeMillis() - undo.createdAtMs) <= 4500L &&
-            currentWord.isEmpty()
-        ) {
-            pendingUndo = null
-            ic.deleteSurroundingText(undo.replacedWith.length, 0)
-            if (undo.original.isNotEmpty()) ic.commitText(undo.original, 1)
-            updateSuggestions()
-            return
-        }
-        pendingUndo = null
-        if (currentWord.isNotEmpty()) {
-            if (!isPrivate() && currentWord.last() in setOf('b', 'n', 'v', 'c', 'm')) {
-                habits.recordSpaceMiss()
-            }
-            currentWord.deleteCharAt(currentWord.length - 1)
-            if (composingActive) {
-                if (currentWord.isEmpty()) {
-                    ic.setComposingText("", 1)
-                    ic.finishComposingText()
-                    composingActive = false
-                } else {
-                    ic.setComposingText(currentWord.toString(), 1)
-                }
-                updateSuggestions()
-                return
-            }
-        }
-        ic.deleteSurroundingText(1, 0)
-        applyAutoCapIfNeeded()
-        updateSuggestions()
-    }
-
-    private fun openMainApp() {
+    internal fun openMainApp() {
         val intent = Intent().setClass(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -1743,7 +1448,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     // -------------------------------------------------------------- panels
 
-    private fun syncToolbarActiveHighlights() {
+    internal fun syncToolbarActiveHighlights() {
         val radius = dp(18f).toFloat()
         fun neutralActive(active: Boolean) = KeyboardTheme.statefulRounded(
             if (active) palette.iconRippleBg else Color.TRANSPARENT,
@@ -1760,7 +1465,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         )
     }
 
-    private fun showPanel(view: View, kind: PanelKind, animate: Boolean = true) {
+    internal fun showPanel(view: View, kind: PanelKind, animate: Boolean = true) {
         val container = panelContainer ?: return
         currentKind = kind
         syncToolbarActiveHighlights()
@@ -1783,12 +1488,12 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
 
-    private fun showKeyboard() {
+    internal fun showKeyboard() {
         val panel = keyboardPanelView ?: buildKeyboardPanel().also { keyboardPanelView = it }
         showPanel(panel, PanelKind.KEYBOARD, animate = true)
     }
 
-    private fun panelHeader(
+    internal fun panelHeader(
         title: String,
         trailing: View? = null,
         accentTitle: Boolean = false,
@@ -1826,361 +1531,11 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     // ------------------------------------------------------------- Emoji
 
-    private fun openEmojiPanel(animate: Boolean = true) {
-        showPanel(buildEmojiPanel(), PanelKind.EMOJI, animate = animate)
-    }
-
-    private fun emojiListForTab(tab: EmojiTab): List<String> {
-        if (emojiSearchQuery.isNotBlank()) return EmojiCatalog.search(emojiSearchQuery)
-        return when (tab) {
-            EmojiTab.RECENT -> ImePrefs.recentEmojis(this).ifEmpty {
-                listOf("😀", "😂", "😊", "❤️", "👍", "🙏", "🔥", "🎉")
-            }
-            EmojiTab.SMILEYS -> EmojiCatalog.SMILEYS
-            EmojiTab.HANDS -> EmojiCatalog.HANDS
-            EmojiTab.HEARTS -> EmojiCatalog.HEARTS
-            EmojiTab.FOOD -> EmojiCatalog.FOOD
-            EmojiTab.OBJECTS -> EmojiCatalog.OBJECTS
-            EmojiTab.KAOMOJI -> EmojiCatalog.KAOMOJI
-        }
-    }
-
-    private fun buildEmojiPanel(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette.keyboardBg)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        val deleteBtn = iconButton(
-            icon = KeyboardIcons.backspace(palette.secondaryText),
-            desc = "Backspace",
-            sizeDp = 34f,
-            iconSizePx = dp(20f),
-        ) { deleteOnce() }
-        root.addView(panelHeader("Emoji", trailing = deleteBtn))
-
-        // Quick keyword search bar (EN / BN / HI) right above tabs
-        val searchScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(metrics.contentLeftPx + dp(6f), 0, metrics.contentLeftPx + dp(6f), dp(3f))
-        }
-        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val searchChips = listOf("" to "All", "happy" to "happy", "love" to "love", "চা" to "চা", "ধন্যবাদ" to "thanks", "laugh" to "laugh", "fire" to "fire", "party" to "party", "food" to "food", "call" to "call", "money" to "money", "night" to "night")
-        for ((q, lbl) in searchChips) {
-            val active = emojiSearchQuery == q && q.isNotEmpty()
-            searchRow.addView(
-                TextView(this).apply {
-                    text = if (q.isEmpty()) "All" else "🔍 $lbl"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTextColor(if (active) palette.enterIconColor else palette.secondaryText)
-                    background = KeyboardTheme.roundedRect(
-                        if (active) palette.aiAccent else palette.cardBg,
-                        dp(11f).toFloat(),
-                    )
-                    setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { marginEnd = dp(5f) }
-                    setOnClickListener {
-                        feedback(it)
-                        emojiSearchQuery = q
-                        openEmojiPanel(animate = false)
-                    }
-                },
-            )
-        }
-        searchScroll.addView(searchRow)
-        root.addView(searchScroll)
-
-        val tabScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(metrics.contentLeftPx + dp(6f), 0, metrics.contentLeftPx + dp(6f), dp(4f))
-        }
-        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (tab in EmojiTab.entries) {
-            val active = tab == activeEmojiTab
-            val chip = TextView(this).apply {
-                text = tab.label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(if (active) palette.enterIconColor else palette.secondaryText)
-                background = KeyboardTheme.roundedRect(
-                    if (active) palette.aiAccent else palette.chipBg,
-                    dp(14f).toFloat(),
-                )
-                setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { marginEnd = dp(6f) }
-                setOnClickListener {
-                    feedback(it)
-                    activeEmojiTab = tab
-                    openEmojiPanel(animate = false)
-                }
-            }
-            tabRow.addView(chip)
-        }
-        tabScroll.addView(tabRow)
-        root.addView(tabScroll)
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-            setPadding(metrics.contentLeftPx + dp(4f), dp(2f), metrics.contentLeftPx + dp(4f), dp(6f))
-        }
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val emojis = emojiListForTab(activeEmojiTab)
-        val cellHeight = dp(40f)
-        val isKaomojiTab = emojiSearchQuery.isBlank() && activeEmojiTab == EmojiTab.KAOMOJI
-        val cols = if (isKaomojiTab) 4 else 8
-        for (rowEmojis in emojis.chunked(cols)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    cellHeight,
-                )
-            }
-            for (i in 0 until cols) {
-                val emoji = rowEmojis.getOrNull(i)
-                val cell = TextView(this).apply {
-                    text = emoji.orEmpty()
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isKaomojiTab) 12.5f else 21f)
-                    maxLines = 1
-                    gravity = Gravity.CENTER
-                    if (emoji != null) {
-                        background = KeyboardTheme.statefulRounded(Color.TRANSPARENT, palette.iconRippleBg, dp(8f).toFloat())
-                        setOnClickListener {
-                            feedback(it)
-                            currentInputConnection?.commitText(emoji, 1)
-                            if (!isPrivate()) {
-                                habits.recordEmoji(emoji)
-                                schedulePersistHabits()
-                                ImePrefs.addRecentEmoji(this@TypeGeniusIME, emoji)
-                            }
-                            currentWord.clear()
-                            updateSuggestions()
-                        }
-                    }
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                }
-                row.addView(cell)
-            }
-            grid.addView(row)
-        }
-        scroll.addView(grid)
-        root.addView(scroll)
-        return root
-    }
 
     // ---------------------------------------------------------- Clipboard
 
-    private fun openClipboardPanel(animate: Boolean = true) {
-        showPanel(buildClipboardPanel(), PanelKind.CLIPBOARD, animate = animate)
-    }
 
-    private fun buildClipboardPanel(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette.keyboardBg)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        val history = ImePrefs.clipboardHistory(this)
-        val pinnedClips = ImePrefs.loadPinnedClips(this)
-        if (!isPrivate() && cfg.clipboardEnabled) {
-            try {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val current = clipboard.primaryClip
-                if (current != null && current.itemCount > 0) {
-                    val text = current.getItemAt(0).coerceToText(this)?.toString()?.take(500)
-                    if (!text.isNullOrBlank()) {
-                        val otp = SmartUtilitiesEngine.detectOtp(text)
-                        if (otp != null) {
-                            pendingOtp = otp
-                            pendingOtpAtMs = System.currentTimeMillis()
-                        } else if (text !in history) {
-                            ImePrefs.recordClipTimestamp(this, text)
-                            history.add(0, text)
-                            ImePrefs.saveClipboardHistory(this, history)
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val prunedHistory = SmartUtilitiesEngine.pruneExpiredClips(
-            clips = history,
-            timestamps = ImePrefs.loadClipTimestamps(this),
-            pinned = pinnedClips.toSet(),
-            expiryHours = cfg.clipboardExpiryHours,
-        )
-        if (prunedHistory.size != history.size) {
-            ImePrefs.saveClipboardHistory(this, prunedHistory)
-        }
-        val rawMerged = (pinnedClips + prunedHistory.filterNot { it in pinnedClips }).distinct()
-        val mergedClips = SmartUtilitiesEngine.filterClipsByTag(rawMerged, activeClipTag)
-        val clearBtn = if (!isPrivate() && cfg.clipboardEnabled && prunedHistory.isNotEmpty()) {
-            iconButton(
-                icon = KeyboardIcons.trash(palette.secondaryText),
-                desc = "Clear unpinned clipboard history",
-                sizeDp = 34f,
-                iconSizePx = dp(18f),
-            ) {
-                ImePrefs.saveClipboardHistory(this@TypeGeniusIME, emptyList())
-                openClipboardPanel(animate = false)
-            }
-        } else {
-            null
-        }
-        root.addView(panelHeader(if (incognitoMode) "Clipboard (Incognito)" else "Clipboard", trailing = clearBtn))
-
-        if (!isPrivate() && cfg.clipboardEnabled && rawMerged.isNotEmpty()) {
-            val tagScroll = HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                setPadding(metrics.contentLeftPx + dp(8f), 0, metrics.contentLeftPx + dp(8f), dp(4f))
-            }
-            val tagRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (tag in SmartUtilitiesEngine.ClipTag.entries) {
-                val active = activeClipTag == tag
-                tagRow.addView(
-                    TextView(this).apply {
-                        text = tag.label
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                        setTextColor(if (active) palette.enterIconColor else palette.secondaryText)
-                        background = KeyboardTheme.roundedRect(
-                            if (active) palette.aiAccent else palette.cardBg,
-                            dp(11f).toFloat(),
-                        )
-                        setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { marginEnd = dp(5f) }
-                        setOnClickListener {
-                            feedback(it)
-                            activeClipTag = tag
-                            openClipboardPanel(animate = false)
-                        }
-                    },
-                )
-            }
-            tagScroll.addView(tagRow)
-            root.addView(tagScroll)
-        }
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-            setPadding(metrics.contentLeftPx + dp(8f), dp(2f), metrics.contentLeftPx + dp(8f), dp(8f))
-        }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        when {
-            sensitive -> list.addView(emptyStateCard("Clipboard history is turned off in password fields."))
-            incognitoMode -> list.addView(emptyStateCard("Incognito mode is on — clipboard capture is paused."))
-            !cfg.clipboardEnabled -> list.addView(
-                emptyStateCard("Clipboard history is off. Enable it in TypeGenius Settings → Clipboard."),
-            )
-            mergedClips.isEmpty() -> list.addView(emptyStateCard("Nothing copied yet on this device."))
-            else -> {
-                for (item in mergedClips.take(20)) {
-                    val isPinned = item in pinnedClips
-                    val card = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = KeyboardTheme.statefulRounded(
-                            palette.cardBg,
-                            palette.chipPressedBg,
-                            dp(10f).toFloat(),
-                            if (isPinned) palette.aiAccent else palette.dividerColor,
-                            max(1, dp(0.75f)),
-                        )
-                        setPadding(dp(12f), dp(8f), dp(4f), dp(8f))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { bottomMargin = dp(6f) }
-                        setOnClickListener {
-                            feedback(it)
-                            currentInputConnection?.commitText(item, 1)
-                            currentWord.clear()
-                            updateSuggestions()
-                        }
-                    }
-                    card.addView(
-                        TextView(this).apply {
-                            text = if (isPinned) "★" else "☆"
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                            setTextColor(if (isPinned) palette.aiAccent else palette.secondaryText)
-                            gravity = Gravity.CENTER
-                            layoutParams = LinearLayout.LayoutParams(dp(28f), dp(28f)).apply { marginEnd = dp(4f) }
-                            setOnClickListener {
-                                feedback(it)
-                                val updated = ImePrefs.loadPinnedClips(this@TypeGeniusIME)
-                                if (isPinned) updated.remove(item) else updated.add(0, item)
-                                ImePrefs.savePinnedClips(this@TypeGeniusIME, updated)
-                                openClipboardPanel(animate = false)
-                            }
-                        },
-                    )
-                    card.addView(
-                        TextView(this).apply {
-                            text = item
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            setTextColor(palette.mainText)
-                            maxLines = 2
-                            ellipsize = TextUtils.TruncateAt.END
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        },
-                    )
-                    card.addView(
-                        TextView(this).apply {
-                            text = "×"
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                            setTextColor(palette.secondaryText)
-                            gravity = Gravity.CENTER
-                            contentDescription = "Delete clip"
-                            background = KeyboardTheme.statefulRounded(
-                                Color.TRANSPARENT,
-                                palette.iconRippleBg,
-                                dp(16f).toFloat(),
-                            )
-                            layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).apply {
-                                marginStart = dp(4f)
-                            }
-                            setOnClickListener {
-                                feedback(it)
-                                val updated = history.filterNot { entry -> entry == item }
-                                ImePrefs.saveClipboardHistory(this@TypeGeniusIME, updated)
-                                openClipboardPanel(animate = false)
-                            }
-                        },
-                    )
-                    list.addView(card)
-                }
-            }
-        }
-        scroll.addView(list)
-        root.addView(scroll)
-        return root
-    }
-
-    private fun emptyStateCard(message: String): TextView = TextView(this).apply {
+    internal fun emptyStateCard(message: String): TextView = TextView(this).apply {
         text = message
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTextColor(palette.secondaryText)
@@ -2195,1226 +1550,21 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     // ----------------------------------------------------------- Snippets
 
-    private fun openSnippetsPanel(animate: Boolean = true) {
-        showPanel(buildSnippetsPanel(), PanelKind.SNIPPETS, animate = animate)
-    }
-
-    private fun buildSnippetsPanel(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette.keyboardBg)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        val resetBtn = TextView(this).apply {
-            text = "Reset habits"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(palette.secondaryText)
-            background = KeyboardTheme.statefulRounded(palette.chipBg, palette.chipPressedBg, dp(10f).toFloat())
-            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
-            setOnClickListener {
-                feedback(it)
-                habits.reset()
-                habitsDirty = false
-                cachedRecentWords.clear()
-                ImePrefs.clearHabits(this@TypeGeniusIME)
-                Toast.makeText(this@TypeGeniusIME, "Learned habits cleared.", Toast.LENGTH_SHORT).show()
-                updateSuggestions()
-                openSnippetsPanel(animate = false)
-            }
-        }
-        root.addView(panelHeader("Snippets & Habits", trailing = resetBtn))
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-            setPadding(metrics.contentLeftPx + dp(8f), dp(2f), metrics.contentLeftPx + dp(8f), dp(8f))
-        }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        if (sensitive) {
-            list.addView(emptyStateCard("Snippets and habit learning are off in password fields."))
-            scroll.addView(list)
-            root.addView(scroll)
-            return root
-        }
-
-        // Pin current clipboard item into quick snippets (never passwords!)
-        val pinBtn = TextView(this).apply {
-            text = "+ Pin latest copied text as snippet"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = suggestionPrimaryFont
-            setTextColor(palette.aiAccent)
-            gravity = Gravity.CENTER
-            background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(10f).toFloat())
-            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8f) }
-            setOnClickListener {
-                feedback(it)
-                try {
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val clip = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this@TypeGeniusIME)?.toString()?.trim()?.take(200)
-                    if (clip.isNullOrBlank()) {
-                        Toast.makeText(this@TypeGeniusIME, "Copy text first, then tap to pin.", Toast.LENGTH_SHORT).show()
-                    } else {
-                        val current = ImePrefs.loadSnippets(this@TypeGeniusIME)
-                        current.remove(clip)
-                        current.add(0, clip)
-                        ImePrefs.saveSnippets(this@TypeGeniusIME, current)
-                        openSnippetsPanel(animate = false)
-                    }
-                } catch (_: Exception) {
-                }
-            }
-        }
-        list.addView(pinBtn)
-
-        val stats = TextView(this).apply {
-            text = "On-device learning: ${habits.learnedWordCount} words · ${habits.learnedPhraseCount} phrases · Context: ${appContext.badge}"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(palette.secondaryText)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8f) }
-        }
-        list.addView(stats)
-
-        val pinned = ImePrefs.loadSnippets(this)
-        val merged = (pinned + habits.topShortcuts(languageCode, appContext)).distinct()
-        for (item in merged.take(18)) {
-            val isPinned = item in pinned
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = KeyboardTheme.statefulRounded(
-                    palette.cardBg,
-                    palette.chipPressedBg,
-                    dp(10f).toFloat(),
-                    palette.dividerColor,
-                    max(1, dp(0.75f)),
-                )
-                setPadding(dp(12f), dp(8f), dp(4f), dp(8f))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(6f) }
-                setOnClickListener {
-                    feedback(it)
-                    val suffix = if (item.endsWith(" ")) "" else " "
-                    currentInputConnection?.commitText("$item$suffix", 1)
-                    if (SuggestionCorpus.isEmojiCandidate(item)) {
-                        habits.recordEmoji(item)
-                        schedulePersistHabits()
-                    }
-                    currentWord.clear()
-                    updateSuggestions()
-                }
-            }
-            card.addView(
-                TextView(this).apply {
-                    text = item
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTextColor(palette.mainText)
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                },
-            )
-            if (isPinned) {
-                card.addView(
-                    TextView(this).apply {
-                        text = "×"
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                        setTextColor(palette.secondaryText)
-                        gravity = Gravity.CENTER
-                        contentDescription = "Delete snippet"
-                        background = KeyboardTheme.statefulRounded(Color.TRANSPARENT, palette.iconRippleBg, dp(16f).toFloat())
-                        layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f))
-                        setOnClickListener {
-                            feedback(it)
-                            val updated = pinned.filterNot { entry -> entry == item }
-                            ImePrefs.saveSnippets(this@TypeGeniusIME, updated)
-                            openSnippetsPanel(animate = false)
-                        }
-                    },
-                )
-            }
-            list.addView(card)
-        }
-        val macroSectionTitle = TextView(this).apply {
-            text = "Shortcode Macros (type code + Space)"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = suggestionPrimaryFont
-            setTextColor(palette.mainText)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = dp(8f)
-                bottomMargin = dp(6f)
-            }
-        }
-        list.addView(macroSectionTitle)
-
-        // Create a custom macro cleanly from the last typed word + current clipboard text!
-        val addMacroBtn = TextView(this).apply {
-            text = "+ Save last typed word as macro for clipboard"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = suggestionPrimaryFont
-            setTextColor(palette.aiAccent)
-            gravity = Gravity.CENTER
-            background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(10f).toFloat())
-            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(6f) }
-            setOnClickListener {
-                feedback(it)
-                try {
-                    val code = wordBeforeCursor().trim().lowercase()
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val clip = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this@TypeGeniusIME)?.toString()?.trim()?.take(200)
-                    when {
-                        code.length < 2 -> Toast.makeText(this@TypeGeniusIME, "Type a 2+ letter code (e.g. addr) first.", Toast.LENGTH_SHORT).show()
-                        clip.isNullOrBlank() -> Toast.makeText(this@TypeGeniusIME, "Copy the expansion text first.", Toast.LENGTH_SHORT).show()
-                        else -> {
-                            customMacros.removeAll { m -> m.trigger.equals(code, ignoreCase = true) }
-                            customMacros.add(0, TextMacro(code, clip))
-                            ImePrefs.saveMacros(this@TypeGeniusIME, TypingExperienceEngine.serializeMacros(customMacros))
-                            Toast.makeText(this@TypeGeniusIME, "Macro saved: $code → ${clip.take(24)}", Toast.LENGTH_SHORT).show()
-                            openSnippetsPanel(animate = false)
-                        }
-                    }
-                } catch (_: Exception) {
-                }
-            }
-        }
-        list.addView(addMacroBtn)
-
-        val allMacros = customMacros + TypingExperienceEngine.DEFAULT_MACROS
-        for (macro in allMacros.take(12)) {
-            val isCustom = macro in customMacros
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = KeyboardTheme.statefulRounded(
-                    palette.cardBg,
-                    palette.chipPressedBg,
-                    dp(10f).toFloat(),
-                    palette.dividerColor,
-                    max(1, dp(0.75f)),
-                )
-                setPadding(dp(12f), dp(7f), dp(4f), dp(7f))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(5f) }
-                setOnClickListener {
-                    feedback(it)
-                    currentInputConnection?.commitText("${macro.expansion} ", 1)
-                    currentWord.clear()
-                    updateSuggestions()
-                }
-            }
-            row.addView(
-                TextView(this).apply {
-                    text = "${macro.trigger} → ${macro.expansion}"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTextColor(palette.mainText)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                },
-            )
-            if (isCustom) {
-                row.addView(
-                    TextView(this).apply {
-                        text = "×"
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                        setTextColor(palette.secondaryText)
-                        gravity = Gravity.CENTER
-                        contentDescription = "Delete macro"
-                        layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f))
-                        setOnClickListener {
-                            feedback(it)
-                            customMacros.remove(macro)
-                            ImePrefs.saveMacros(this@TypeGeniusIME, TypingExperienceEngine.serializeMacros(customMacros))
-                            openSnippetsPanel(animate = false)
-                        }
-                    },
-                )
-            }
-            list.addView(row)
-        }
-
-        scroll.addView(list)
-        root.addView(scroll)
-        return root
-    }
 
     // ---------------------------------------------------------- Text Edit
 
-    private fun openEditPanel(animate: Boolean = true) {
-        showPanel(buildEditPanel(), PanelKind.EDIT, animate = animate)
-    }
-
-    private fun buildEditPanel(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette.keyboardBg)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        val selChip = TextView(this).apply {
-            text = if (editSelectMode) "Select: ON" else "Select: OFF"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = suggestionPrimaryFont
-            setTextColor(if (editSelectMode) palette.enterIconColor else palette.secondaryText)
-            background = KeyboardTheme.roundedRect(
-                if (editSelectMode) palette.aiAccent else palette.chipBg,
-                dp(10f).toFloat(),
-            )
-            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
-            setOnClickListener {
-                feedback(it)
-                editSelectMode = !editSelectMode
-                openEditPanel(animate = false)
-            }
-        }
-        root.addView(panelHeader("Text Edit", trailing = selChip))
-
-        fun sendNavKey(keyCode: Int, withCtrl: Boolean = false) {
-            val ic = currentInputConnection ?: return
-            if (composingActive) {
-                ic.finishComposingText()
-                composingActive = false
-            }
-            val meta = (if (editSelectMode) KeyEvent.META_SHIFT_ON else 0) or
-                (if (withCtrl) KeyEvent.META_CTRL_ON else 0)
-            val now = System.currentTimeMillis()
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
-        }
-
-        fun editBtn(label: String, accent: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
-            text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = suggestionPrimaryFont
-            gravity = Gravity.CENTER
-            setTextColor(if (accent) palette.aiAccent else palette.mainText)
-            background = KeyboardTheme.statefulRounded(
-                if (accent) palette.aiTintBg else palette.cardBg,
-                palette.chipPressedBg,
-                dp(10f).toFloat(),
-                palette.dividerColor,
-                max(1, dp(0.75f)),
-            )
-            layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
-                marginStart = dp(3f)
-                marginEnd = dp(3f)
-            }
-            setOnClickListener {
-                feedback(it)
-                onClick()
-            }
-        }
-
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(metrics.contentLeftPx + dp(8f), dp(6f), metrics.contentLeftPx + dp(8f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-
-        val rowTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) }
-        }
-        rowTop.addView(editBtn("Home") { sendNavKey(KeyEvent.KEYCODE_MOVE_HOME) })
-        rowTop.addView(editBtn("↑", accent = true) { sendNavKey(KeyEvent.KEYCODE_DPAD_UP) })
-        rowTop.addView(editBtn("End") { sendNavKey(KeyEvent.KEYCODE_MOVE_END) })
-        rowTop.addView(editBtn("Undo") { sendNavKey(KeyEvent.KEYCODE_Z, withCtrl = true) })
-        body.addView(rowTop)
-
-        val rowMid = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) }
-        }
-        rowMid.addView(editBtn("←", accent = true) { sendNavKey(KeyEvent.KEYCODE_DPAD_LEFT) })
-        rowMid.addView(editBtn("↓", accent = true) { sendNavKey(KeyEvent.KEYCODE_DPAD_DOWN) })
-        rowMid.addView(editBtn("→", accent = true) { sendNavKey(KeyEvent.KEYCODE_DPAD_RIGHT) })
-        rowMid.addView(editBtn("Redo") { sendNavKey(KeyEvent.KEYCODE_Y, withCtrl = true) })
-        body.addView(rowMid)
-
-        val rowAct = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        }
-        rowAct.addView(editBtn("Select All") {
-            currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
-        })
-        rowAct.addView(editBtn("Copy") {
-            currentInputConnection?.performContextMenuAction(android.R.id.copy)
-        })
-        rowAct.addView(editBtn("Cut") {
-            currentInputConnection?.performContextMenuAction(android.R.id.cut)
-        })
-        rowAct.addView(editBtn("Paste") {
-            currentInputConnection?.performContextMenuAction(android.R.id.paste)
-        })
-        body.addView(rowAct)
-
-        root.addView(body)
-        return root
-    }
 
     // --------------------------------------------------------------- More
 
-    private fun openMorePanel(animate: Boolean = true) {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette.keyboardBg)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        root.addView(panelHeader("Tools", trailing = TextView(this).apply {
-            text = "${appContext.badge} · ${habits.learnedWordCount} learned"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(palette.secondaryText)
-            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
-            background = KeyboardTheme.roundedRect(palette.chipBg, dp(10f).toFloat())
-        }))
-
-        // 1-tap Gboard-style Bangla mode switcher: ABC->বাংলা (Phonetic) <-> কখ (Native)
-        val bnBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(metrics.contentLeftPx + dp(8f), dp(2f), metrics.contentLeftPx + dp(8f), dp(4f))
-        }
-        fun modeChip(label: String, active: Boolean, onClick: () -> Unit) = TextView(this).apply {
-            text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = if (active) suggestionPrimaryFont else suggestionSecondaryFont
-            setTextColor(if (active) palette.enterIconColor else palette.mainText)
-            background = KeyboardTheme.statefulRounded(
-                if (active) palette.aiAccent else palette.cardBg,
-                palette.chipPressedBg,
-                dp(12f).toFloat(),
-                if (active) palette.aiAccent else palette.dividerColor,
-                max(1, dp(0.75f)),
-            )
-            setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { marginEnd = dp(6f) }
-            setOnClickListener {
-                feedback(it)
-                onClick()
-            }
-        }
-        bnBar.addView(modeChip("বাংলা (Abc)", languageCode == "bn" && bnInputMode == "phonetic") {
-            switchLanguageMode("bn", "phonetic", hiInputMode)
-            showKeyboard()
-        })
-        bnBar.addView(modeChip("বাংলা (কখ)", languageCode == "bn" && bnInputMode == "native") {
-            switchLanguageMode("bn", "native", hiInputMode)
-            showKeyboard()
-        })
-        bnBar.addView(modeChip("English", languageCode == "en") {
-            switchLanguageMode("en", bnInputMode, hiInputMode)
-            showKeyboard()
-        })
-        bnBar.addView(modeChip("हिन्दी (Abc)", languageCode == "hi" && hiInputMode == "phonetic") {
-            switchLanguageMode("hi", bnInputMode, "phonetic")
-            showKeyboard()
-        })
-        bnBar.addView(modeChip("हिन्दी (कख)", languageCode == "hi" && hiInputMode == "native") {
-            switchLanguageMode("hi", bnInputMode, "native")
-            showKeyboard()
-        })
-        val bnBarScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(bnBar)
-        }
-        root.addView(bnBarScroll)
-
-        // On-device Contextual Quick Replies (inferred from latest copied text, zero network calls)
-        if (!sensitive) {
-            val latestClip = try {
-                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cb.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-            } catch (_: Exception) {
-                ""
-            }
-            val replies = TypingExperienceEngine.contextualReplies(latestClip, languageCode)
-            if (replies.isNotEmpty()) {
-                val replyScroll = HorizontalScrollView(this).apply {
-                    isHorizontalScrollBarEnabled = false
-                    setPadding(metrics.contentLeftPx + dp(8f), dp(1f), metrics.contentLeftPx + dp(8f), dp(4f))
-                }
-                val replyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                for (r in replies) {
-                    replyRow.addView(
-                        TextView(this).apply {
-                            text = "↩ $r"
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setTextColor(palette.aiAccent)
-                            maxLines = 1
-                            background = KeyboardTheme.statefulRounded(
-                                palette.aiTintBg,
-                                palette.chipPressedBg,
-                                dp(12f).toFloat(),
-                            )
-                            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                            ).apply { marginEnd = dp(6f) }
-                            setOnClickListener {
-                                feedback(it)
-                                currentInputConnection?.commitText("$r ", 1)
-                                currentWord.clear()
-                                updateSuggestions()
-                            }
-                        },
-                    )
-                }
-                replyScroll.addView(replyRow)
-                root.addView(replyScroll)
-            }
-        }
-
-        // Personalized shortcut bar: auto-promoted frequent phrases & emojis (1-tap insert!)
-        if (!sensitive) {
-            val shortcuts = habits.topShortcuts(languageCode, appContext)
-            if (shortcuts.isNotEmpty()) {
-                val stripScroll = HorizontalScrollView(this).apply {
-                    isHorizontalScrollBarEnabled = false
-                    setPadding(metrics.contentLeftPx + dp(8f), dp(2f), metrics.contentLeftPx + dp(8f), dp(4f))
-                }
-                val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                val manageBtn = TextView(this).apply {
-                    text = "Snippets +"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = suggestionPrimaryFont
-                    setTextColor(palette.aiAccent)
-                    background = KeyboardTheme.roundedRect(palette.aiTintBg, dp(12f).toFloat())
-                    setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { marginEnd = dp(6f) }
-                    setOnClickListener {
-                        feedback(it)
-                        openSnippetsPanel()
-                    }
-                }
-                chipRow.addView(manageBtn)
-                for (phrase in shortcuts) {
-                    val chip = TextView(this).apply {
-                        text = phrase
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setTextColor(palette.mainText)
-                        maxLines = 1
-                        background = KeyboardTheme.statefulRounded(
-                            palette.cardBg,
-                            palette.chipPressedBg,
-                            dp(12f).toFloat(),
-                            palette.dividerColor,
-                            max(1, dp(0.75f)),
-                        )
-                        setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { marginEnd = dp(6f) }
-                        setOnClickListener {
-                            feedback(it)
-                            val suffix = if (phrase.endsWith(" ")) "" else " "
-                            currentInputConnection?.commitText("$phrase$suffix", 1)
-                            if (SuggestionCorpus.isEmojiCandidate(phrase)) {
-                                habits.recordEmoji(phrase)
-                                schedulePersistHabits()
-                            }
-                            currentWord.clear()
-                            updateSuggestions()
-                        }
-                    }
-                    chipRow.addView(chip)
-                }
-                stripScroll.addView(chipRow)
-                root.addView(stripScroll)
-            }
-        }
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-            setPadding(metrics.contentLeftPx + dp(8f), dp(4f), metrics.contentLeftPx + dp(8f), dp(8f))
-        }
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        data class ToolTile(val label: String, val sub: String, val icon: Drawable, val tinted: Boolean = false, val run: () -> Unit)
-
-        val currentPreset = HeightPreset.fromFactor(cfg.heightFactor)
-        val tiles = listOf(
-            ToolTile("Voice", "Dictate", KeyboardIcons.mic(palette.mainText)) { startVoice() },
-            ToolTile("AI Magic", "Write", KeyboardIcons.aiSparkle(palette.aiAccent), tinted = true) { openAiPanel() },
-            ToolTile("Clipboard", "History", KeyboardIcons.clipboard(palette.mainText)) { openClipboardPanel() },
-            ToolTile("Emoji", "Picker", KeyboardIcons.emoji(palette.mainText)) { openEmojiPanel() },
-            ToolTile("Language", languageShortCode(languageCode), KeyboardIcons.globe(palette.mainText)) {
-                cycleLanguage()
-                openMorePanel(animate = false)
-            },
-            ToolTile("Numbers", if (cfg.numberRow) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
-                val next = !cfg.numberRow
-                ImePrefs.saveNumberRow(this, next)
-                cfg = cfg.copy(numberRow = next)
-                refreshThemeAndGeometry()
-                openMorePanel(animate = false)
-            },
-            ToolTile("Height", currentPreset.label, KeyboardIcons.heightAdjust(palette.mainText)) {
-                val nextPreset = currentPreset.next()
-                ImePrefs.saveHeightFactor(this, nextPreset.factor)
-                cfg = cfg.copy(heightFactor = nextPreset.factor)
-                refreshThemeAndGeometry()
-                openMorePanel(animate = false)
-            },
-            ToolTile("Settings", "App", KeyboardIcons.settings(palette.mainText)) { openMainApp() },
-            ToolTile("Text Edit", "Cursor", KeyboardIcons.heightAdjust(palette.mainText)) { openEditPanel() },
-            ToolTile("One-Hand", oneHandedMode.label, KeyboardIcons.heightAdjust(palette.mainText)) {
-                val next = when (oneHandedMode) {
-                    OneHandedMode.OFF -> OneHandedMode.RIGHT
-                    OneHandedMode.RIGHT -> OneHandedMode.LEFT
-                    OneHandedMode.LEFT -> OneHandedMode.OFF
-                }
-                setOneHandedMode(next)
-                openMorePanel(animate = false)
-            },
-            ToolTile("Preview", if (cfg.keyPreview) "On" else "Off", KeyboardIcons.aiSparkle(palette.mainText)) {
-                val next = !cfg.keyPreview
-                cfg = cfg.copy(keyPreview = next)
-                ImePrefs.saveBoolSetting(this, "keyPreview", next)
-                openMorePanel(animate = false)
-            },
-            ToolTile("Glide", if (cfg.glideTyping) "On" else "Off", KeyboardIcons.aiSparkle(palette.mainText)) {
-                val next = !cfg.glideTyping
-                cfg = cfg.copy(glideTyping = next)
-                ImePrefs.saveBoolSetting(this, "glideTyping", next)
-                openMorePanel(animate = false)
-            },
-            ToolTile("Auto-Cap", if (cfg.autoCap) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
-                val next = !cfg.autoCap
-                cfg = cfg.copy(autoCap = next)
-                ImePrefs.saveBoolSetting(this, "autoCap", next)
-                openMorePanel(animate = false)
-            },
-            ToolTile("2×Space", if (cfg.doubleSpacePeriod) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
-                val next = !cfg.doubleSpacePeriod
-                cfg = cfg.copy(doubleSpacePeriod = next)
-                ImePrefs.saveBoolSetting(this, "doubleSpacePeriod", next)
-                openMorePanel(animate = false)
-            },
-            ToolTile("Snippets", "Macros", KeyboardIcons.clipboard(palette.mainText)) { openSnippetsPanel() },
-            ToolTile("Incognito", if (incognitoMode) "On" else "Off", KeyboardIcons.settings(palette.mainText), tinted = incognitoMode) {
-                incognitoMode = !incognitoMode
-                if (incognitoMode) {
-                    pendingOtp = null
-                    Toast.makeText(this, "Incognito ON — learning & clipboard paused.", Toast.LENGTH_SHORT).show()
-                }
-                updateSuggestions()
-                openMorePanel(animate = false)
-            },
-            ToolTile("Theme", cfg.themePreset.replaceFirstChar { it.uppercase() }, KeyboardIcons.heightAdjust(palette.mainText)) {
-                val order = listOf("default", "amoled", "ocean", "forest", "sunset")
-                val next = order[(order.indexOf(cfg.themePreset) + 1) % order.size]
-                cfg = cfg.copy(themePreset = next, amoledDark = next == "amoled")
-                ImePrefs.saveStringSetting(this, "themePreset", next)
-                ImePrefs.saveBoolSetting(this, "amoledDark", next == "amoled")
-                refreshThemeAndGeometry(force = true)
-                openMorePanel(animate = false)
-            },
-            ToolTile("Borders", if (cfg.keyBorders) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
-                val next = !cfg.keyBorders
-                cfg = cfg.copy(keyBorders = next)
-                ImePrefs.saveBoolSetting(this, "keyBorders", next)
-                refreshThemeAndGeometry(force = true)
-                openMorePanel(animate = false)
-            },
-            ToolTile("Haptic", "${cfg.hapticStrengthMs}ms", KeyboardIcons.mic(palette.mainText)) {
-                val next = when {
-                    cfg.hapticStrengthMs <= 12 -> 20
-                    cfg.hapticStrengthMs <= 24 -> 32
-                    else -> 10
-                }
-                cfg = cfg.copy(hapticStrengthMs = next)
-                ImePrefs.saveIntSetting(this, "hapticStrengthMs", next)
-                openMorePanel(animate = false)
-            },
-            ToolTile("AI Reply", "Smart", KeyboardIcons.aiSparkle(palette.aiAccent), tinted = true) { openAiPanel() },
-        )
-
-        val cols = 4
-        for (chunk in tiles.chunked(cols)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(8f) }
-            }
-            for (i in 0 until cols) {
-                val tile = chunk.getOrNull(i)
-                if (tile == null) {
-                    row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-                } else {
-                    val cell = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        background = KeyboardTheme.statefulRounded(
-                            palette.cardBg,
-                            palette.chipPressedBg,
-                            dp(12f).toFloat(),
-                        )
-                        setPadding(dp(6f), dp(10f), dp(6f), dp(10f))
-                        layoutParams = LinearLayout.LayoutParams(0, dp(76f), 1f).apply {
-                            marginStart = if (i == 0) 0 else dp(4f)
-                            marginEnd = if (i == cols - 1) 0 else dp(4f)
-                        }
-                        setOnClickListener {
-                            feedback(it)
-                            tile.run()
-                        }
-                    }
-                    val iconWrap = FrameLayout(this).apply {
-                        background = KeyboardTheme.roundedRect(
-                            if (tile.tinted) palette.aiTintBg else palette.specialKeyBg,
-                            dp(16f).toFloat(),
-                        )
-                        layoutParams = LinearLayout.LayoutParams(dp(32f), dp(32f)).apply {
-                            bottomMargin = dp(5f)
-                        }
-                    }
-                    iconWrap.addView(
-                        ImageView(this).apply {
-                            setImageDrawable(tile.icon)
-                            layoutParams = FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER)
-                        },
-                    )
-                    cell.addView(iconWrap)
-                    cell.addView(
-                        TextView(this).apply {
-                            text = tile.label
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                            setTextColor(palette.mainText)
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                        },
-                    )
-                    cell.addView(
-                        TextView(this).apply {
-                            text = tile.sub
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                            setTextColor(palette.secondaryText)
-                            maxLines = 1
-                        },
-                    )
-                    row.addView(cell)
-                }
-            }
-            grid.addView(row)
-        }
-        scroll.addView(grid)
-        root.addView(scroll)
-        showPanel(root, PanelKind.MORE, animate = animate)
-    }
 
     // ------------------------------------------------------------- AI Magic
 
-    private fun aiActions(): List<AiActionDef> {
-        val base = "If the input is Roman Bengali or Roman Hindi (Latin " +
-            "letters), rewrite it in the correct native script. "
-        return listOf(
-            AiActionDef("Fix Grammar", "typegenius_fix_grammar",
-                "${base}Fix grammar, spelling and punctuation. Keep the original language and script."),
-            AiActionDef("Rewrite", "typegenius_rewrite",
-                "Rewrite differently with the same meaning, language and script."),
-            AiActionDef("Improve", "typegenius_improve",
-                "Improve clarity, flow and word choice. Keep the original language and tone."),
-            AiActionDef("Professional", "typegenius_professional",
-                "Rewrite in a polished professional tone, same language and script."),
-            AiActionDef("Friendly", "typegenius_friendly",
-                "Rewrite warmly and friendly, same language and script."),
-            AiActionDef("Shorter", "typegenius_shorter",
-                "Make it noticeably shorter, keeping the key meaning."),
-            AiActionDef("Longer", "typegenius_longer",
-                "Expand with helpful detail, keeping the same meaning."),
-            AiActionDef("Translate", "typegenius_translate",
-                "Translate into ${languageShortCode(languageCode)} (${languageDisplayName(languageCode)}). " +
-                    "Detect the source language yourself; Roman Bengali is Bengali, Roman Hindi is Hindi."),
-            AiActionDef("Reply", "typegenius_reply",
-                "Write a suitable short reply in the same language and script as the input."),
-            AiActionDef("Summarize", "typegenius_summarize",
-                "Summarize in one or two short sentences, same language and script."),
-        )
-    }
-
-    private fun sourceText(): Pair<String, Boolean> {
-        val ic = currentInputConnection ?: return "" to false
-        val selected = ic.getSelectedText(0)?.toString()
-        if (!selected.isNullOrBlank()) return selected to true
-        val before = ic.getTextBeforeCursor(1000, 0)?.toString() ?: return "" to false
-        return before.substringAfterLast("\n").trim() to false
-    }
-
-    private fun openAiPanel(animate: Boolean = true) {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette.keyboardBg)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        val (source, hadSelection) = sourceText()
-        val badgeText = when {
-            sensitive -> "Off"
-            hadSelection -> "Selection"
-            source.isNotBlank() -> "Current line"
-            else -> "Ready"
-        }
-        val badge = TextView(this).apply {
-            text = badgeText
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(palette.aiAccent)
-            background = KeyboardTheme.roundedRect(palette.aiTintBg, dp(10f).toFloat())
-            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { marginEnd = dp(4f) }
-        }
-        root.addView(panelHeader("AI Magic", trailing = badge, accentTitle = true))
-
-        val bodyScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-            setPadding(metrics.contentLeftPx + dp(8f), 0, metrics.contentLeftPx + dp(8f), dp(4f))
-        }
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        // Responsive 3-row action chip grid (3 / 4 / 3) so all 10 chips stay compact & visible.
-        val actions = aiActions()
-        val rows = listOf(actions.subList(0, 3), actions.subList(3, 7), actions.subList(7, 10))
-        for (chipRowDefs in rows) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(5f) }
-            }
-            for ((idx, def) in chipRowDefs.withIndex()) {
-                val chip = TextView(this).apply {
-                    text = def.label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(if (sensitive) palette.secondaryText else palette.mainText)
-                    background = KeyboardTheme.statefulRounded(
-                        palette.chipBg,
-                        palette.aiTintPressedBg,
-                        dp(15f).toFloat(),
-                        palette.dividerColor,
-                        max(1, dp(0.75f)),
-                    )
-                    alpha = if (sensitive) 0.45f else 1f
-                    isEnabled = !sensitive
-                    setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
-                    layoutParams = LinearLayout.LayoutParams(0, dp(31f), 1f).apply {
-                        marginEnd = if (idx < chipRowDefs.lastIndex) dp(5f) else 0
-                    }
-                    setOnClickListener {
-                        feedback(it)
-                        runAi(def)
-                    }
-                }
-                row.addView(chip)
-            }
-            body.addView(row)
-        }
-
-        // Custom user AI prompt chips synced from Flutter Settings (never run in sensitive/incognito fields).
-        val customPrompts = ImePrefs.loadCustomAiPrompts(this)
-        if (customPrompts.isNotEmpty() && !isPrivate()) {
-            val customScroll = HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(5f) }
-            }
-            val customRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((label, prompt) in customPrompts) {
-                customRow.addView(
-                    TextView(this).apply {
-                        text = "✦ $label"
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                        setTextColor(palette.aiAccent)
-                        background = KeyboardTheme.statefulRounded(
-                            palette.aiTintBg,
-                            palette.aiTintPressedBg,
-                            dp(14f).toFloat(),
-                        )
-                        setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { marginEnd = dp(6f) }
-                        setOnClickListener {
-                            feedback(it)
-                            runAi(AiActionDef(label, "rewrite", prompt))
-                        }
-                    },
-                )
-            }
-            customScroll.addView(customRow)
-            body.addView(customScroll)
-        }
-
-        if (source.isNotBlank() && !sensitive) {
-            body.addView(
-                TextView(this).apply {
-                    text = "${if (hadSelection) "Selected" else "Input"}: $source"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTextColor(palette.secondaryText)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    background = KeyboardTheme.roundedRect(palette.specialKeyBg, dp(8f).toFloat())
-                    setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(6f) }
-                },
-            )
-        }
-
-        aiStatusView = TextView(this).apply {
-            text = when {
-                sensitive -> "AI is turned off in password fields."
-                source.isBlank() -> "Type or select text first, then pick an action."
-                else -> "Preview before inserting — nothing changes until you tap Insert."
-            }
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(palette.secondaryText)
-            setPadding(dp(2f), dp(2f), dp(2f), dp(5f))
-        }
-        body.addView(aiStatusView)
-
-        aiResultView = TextView(this).apply {
-            text = ""
-            hint = if (sensitive) {
-                "AI unavailable in password fields."
-            } else {
-                "Tap any action above to preview your AI result here."
-            }
-            setHintTextColor(palette.secondaryText)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTextColor(palette.mainText)
-            background = KeyboardTheme.roundedRect(
-                palette.cardBg,
-                dp(10f).toFloat(),
-                palette.dividerColor,
-                max(1, dp(0.75f)),
-            )
-            setPadding(dp(11f), dp(10f), dp(11f), dp(10f))
-            minHeight = dp(68f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(4f) }
-        }
-        body.addView(aiResultView)
-
-        bodyScroll.addView(body)
-        root.addView(bodyScroll)
-
-        // Sticky bottom bar: Insert / Copy / Retry / Undo
-        val actionsBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(metrics.contentLeftPx + dp(8f), dp(4f), metrics.contentLeftPx + dp(8f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        fun barBtn(label: String, primary: Boolean = false, run: () -> Unit): TextView {
-            val btn = TextView(this).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                isEnabled = false
-                alpha = 0.42f
-                setTextColor(if (primary) palette.enterIconColor else palette.mainText)
-                background = KeyboardTheme.statefulRounded(
-                    if (primary) palette.enterKeyBg else palette.specialKeyBg,
-                    if (primary) palette.enterKeyPressedBg else palette.specialKeyPressedBg,
-                    dp(8f).toFloat(),
-                )
-                layoutParams = LinearLayout.LayoutParams(0, dp(34f), 1f).apply {
-                    marginEnd = if (label == "Undo") 0 else dp(5f)
-                }
-                setOnClickListener {
-                    feedback(it)
-                    run()
-                }
-            }
-            actionsBar.addView(btn)
-            return btn
-        }
-        aiInsertButton = barBtn("Insert", primary = true) { insertAiResult() }
-        aiCopyButton = barBtn("Copy") { copyAiResult() }
-        aiRetryButton = barBtn("Retry") { lastAction?.let { runAi(it) } }
-        aiUndoButton = barBtn("Undo") { undoAiInsert() }
-        root.addView(actionsBar)
-
-        showPanel(root, PanelKind.AI, animate = animate)
-    }
-
-    private fun setBarButtonEnabled(button: TextView?, enabled: Boolean) {
-        button?.isEnabled = enabled
-        button?.alpha = if (enabled) 1f else 0.42f
-    }
-
-    private fun setAiButtonsEnabled(enabled: Boolean) {
-        setBarButtonEnabled(aiInsertButton, enabled)
-        setBarButtonEnabled(aiCopyButton, enabled)
-        setBarButtonEnabled(aiRetryButton, enabled)
-    }
-
-    private fun runAi(actionDef: AiActionDef) {
-        if (sensitive) {
-            aiStatusView?.text = "AI is off in password fields."
-            return
-        }
-        val freshCfg = ImePrefs.load(this)
-        cfg = freshCfg
-        if (!freshCfg.hasAiConfig) {
-            aiStatusView?.text =
-                "AI is not configured in this build (missing build-time AI_HUB_APP_TOKEN)."
-            return
-        }
-        val (source, hadSelection) = sourceText()
-        if (source.isBlank()) {
-            aiStatusView?.text = "Type or select some text first, then tap an AI action."
-            return
-        }
-        lastAction = actionDef
-        lastOldSelection = if (hadSelection) source else ""
-        aiStatusView?.text = "${actionDef.label}… (typing is not blocked)"
-        aiResultView?.text = ""
-        aiResultView?.hint = "Working…"
-        setAiButtonsEnabled(false)
-        setBarButtonEnabled(aiUndoButton, false)
-        val systemPrompt = "You are the writing assistant inside TypeGenius AI " +
-            "keyboard. Return ONLY the resulting text: no quotes, no preamble, " +
-            "no explanation. Preserve names, numbers and links. " + actionDef.instruction
-        Thread {
-            try {
-                val result = AiHubClient(freshCfg).complete(
-                    messages = listOf("system" to systemPrompt, "user" to source),
-                    feature = actionDef.feature,
-                    maxTokens = 512,
-                )
-                mainHandler.post {
-                    aiResultView?.text = result.text
-                    aiResultView?.hint = null
-                    aiStatusView?.text = "Ready — tap Insert to replace. Nothing was changed yet."
-                    setAiButtonsEnabled(true)
-                    ImePrefs.recordAiUsage(
-                        this@TypeGeniusIME,
-                        freshCfg.aiUsageCount,
-                        result.model,
-                    )
-                    cfg = ImePrefs.load(this@TypeGeniusIME)
-                }
-            } catch (e: AiHubException) {
-                mainHandler.post {
-                    aiResultView?.hint = null
-                    aiStatusView?.text = e.userMessage
-                    setBarButtonEnabled(aiRetryButton, true)
-                }
-            } catch (_: Exception) {
-                mainHandler.post {
-                    aiResultView?.hint = null
-                    aiStatusView?.text = "Unexpected error. Please retry."
-                    setBarButtonEnabled(aiRetryButton, true)
-                }
-            }
-        }.start()
-    }
-
-    private fun insertAiResult() {
-        val result = aiResultView?.text?.toString()?.trim().orEmpty()
-        if (result.isEmpty()) return
-        val ic = currentInputConnection ?: return
-        ic.commitText(result, 1)
-        lastInsertedText = result
-        setBarButtonEnabled(aiUndoButton, true)
-        aiStatusView?.text = "Inserted. Tap Undo to restore the previous text."
-        currentWord.clear()
-    }
-
-    private fun copyAiResult() {
-        val result = aiResultView?.text?.toString()?.trim().orEmpty()
-        if (result.isEmpty()) return
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("TypeGenius AI", result))
-        aiStatusView?.text = "Copied to clipboard."
-    }
-
-    private fun undoAiInsert() {
-        val ic = currentInputConnection ?: return
-        val inserted = lastInsertedText
-        if (inserted.isNotEmpty()) {
-            ic.deleteSurroundingText(inserted.length, 0)
-            if (lastOldSelection.isNotEmpty()) {
-                ic.commitText(lastOldSelection, 1)
-            }
-            lastInsertedText = ""
-        }
-        setBarButtonEnabled(aiUndoButton, false)
-        aiStatusView?.text = "Undone."
-        currentWord.clear()
-    }
 
     // -------------------------------------------------------------- voice
 
-    private fun startVoice() {
-        if (sensitive) {
-            Toast.makeText(this, "Voice typing is off in password fields.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(
-                this,
-                "Microphone permission needed — opening TypeGenius to allow it.",
-                Toast.LENGTH_LONG,
-            ).show()
-            openMainApp()
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this) &&
-            !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-        ) {
-            Toast.makeText(this, "Speech recognition is not available on this device.", Toast.LENGTH_LONG).show()
-            return
-        }
-        speechRecognizer?.destroy()
-        val useOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-        val recognizer = if (useOnDevice) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(this)
-        }
-        speechRecognizer = recognizer
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
-                Toast.makeText(this@TypeGeniusIME, "🎤 Listening… speak now", Toast.LENGTH_SHORT).show()
-            }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                if (!partial.isNullOrBlank()) {
-                    currentInputConnection?.setComposingText(
-                        SmartUtilitiesEngine.applyVoicePunctuation(partial),
-                        1,
-                    )
-                    composingActive = true
-                }
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onError(error: Int) {
-                val message = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that — tap Mic and try again."
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-                    SpeechRecognizer.ERROR_NETWORK -> "Voice typing needs a network connection here."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        "Microphone permission is missing."
-                    else -> "Voice typing failed. Please retry."
-                }
-                Toast.makeText(this@TypeGeniusIME, message, Toast.LENGTH_LONG).show()
-            }
-
-            override fun onResults(results: Bundle?) {
-                val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val raw = texts?.firstOrNull()?.trim()
-                if (!raw.isNullOrBlank()) {
-                    val formatted = SmartUtilitiesEngine.applyVoicePunctuation(raw)
-                    // commitText replaces active composing text from onPartialResults cleanly without duplication.
-                    currentInputConnection?.commitText("$formatted ", 1)
-                    composingActive = false
-                    currentWord.clear()
-                    updateSuggestions()
-                }
-            }
-        })
-        val locale = when (languageCode) {
-            "bn" -> "bn-IN"
-            "hi" -> "hi-IN"
-            else -> "en-US"
-        }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        }
-        try {
-            Toast.makeText(this, "Listening… speak now", Toast.LENGTH_SHORT).show()
-            recognizer.startListening(intent)
-        } catch (_: Exception) {
-            Toast.makeText(this, "Could not start voice recognition on this device.", Toast.LENGTH_LONG).show()
-        }
-    }
 
     companion object {
-        private val SUPPORTED_LANGS = setOf("en", "bn", "hi")
-        private val PUNCT_SEPARATORS = setOf(",", ".", "।", "!", "?", ";", ":")
+        internal val SUPPORTED_LANGS = setOf("en", "bn", "hi")
+        internal val PUNCT_SEPARATORS = setOf(",", ".", "।", "!", "?", ";", ":")
     }
 }

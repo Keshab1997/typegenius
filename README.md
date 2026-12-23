@@ -96,7 +96,7 @@ writes and Dart reads back (`flutter.clipboardHistory`).
 - **Clipboard**: system clipboard + on-device history (cap 20), tap to insert,
   one-tap clear; never uploaded; disabled in password fields and when the
   user turns it off in Settings → Clipboard.
-- **Voice typing**: Android `SpeechRecognizer` with `en-US`/`bn-IN`/`hi-IN`
+- **Voice typing**: Android `SpeechRecognizer` with `en-IN`/`bn-IN`/`hi-IN`
   by keyboard language; RECORD_AUDIO is requested at runtime from the app
   (with an explanation), works without AI Key Hub.
 - **Settings app**: onboarding (welcome → enable-keyboard instructions →

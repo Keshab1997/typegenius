@@ -199,6 +199,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('Emerald', Color(0xFF10B981)),
       ('Amber', Color(0xFFF59E0B)),
     ];
+    final previewDark =
+        settings.themeMode == ThemeMode.dark ||
+        (settings.themeMode == ThemeMode.system &&
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -255,9 +259,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Live-ish preview using the exact keyboard palette.
         Container(
           decoration: BoxDecoration(
-            color: settings.themeMode == ThemeMode.light
-                ? const Color(0xFFF8FAFC)
-                : const Color(0xFF111827),
+            color: previewDark
+                ? const Color(0xFF111827)
+                : const Color(0xFFEDF1F7),
             borderRadius: BorderRadius.circular(16),
           ),
           padding: const EdgeInsets.all(12),
@@ -276,9 +280,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: settings.themeMode == ThemeMode.light
-                                ? const Color(0xFFE5E7EB)
-                                : const Color(0xFF374151),
+                            color: previewDark
+                                ? const Color(0xFF374151)
+                                : const Color(0xFFE5E7EB),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(key),

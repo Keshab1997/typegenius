@@ -54,6 +54,11 @@ const SettingsModel _demoSettings = SettingsModel(
   tier: 'fast',
   aiUsageCount: 12,
   lastAiModel: 'llama-3.3-70b',
+  clipboardHistory: <String>[
+    'আসসালামু আলাইকুম, কেমন আছেন?',
+    'Meeting at 3 PM — see you there',
+    'https://example.com/invoice.pdf',
+  ],
 );
 
 Future<void> _noop(SettingsModel _) async {}
@@ -131,6 +136,51 @@ final List<Shot> shots = <Shot>[
       onChanged: _noop,
       imeBridge: const ImeBridge(),
       initialPage: SettingsPage.ai,
+    ),
+  ),
+  Shot(
+    name: 'settings-typing',
+    build: () => SettingsScreen(
+      settings: _demoSettings,
+      onChanged: _noop,
+      imeBridge: const ImeBridge(),
+      initialPage: SettingsPage.typing,
+    ),
+  ),
+  Shot(
+    name: 'settings-clipboard',
+    build: () => SettingsScreen(
+      settings: _demoSettings,
+      onChanged: _noop,
+      imeBridge: const ImeBridge(),
+      initialPage: SettingsPage.clipboard,
+    ),
+  ),
+  Shot(
+    name: 'settings-voice',
+    build: () => SettingsScreen(
+      settings: _demoSettings,
+      onChanged: _noop,
+      imeBridge: const ImeBridge(),
+      initialPage: SettingsPage.voice,
+    ),
+  ),
+  Shot(
+    name: 'settings-privacy',
+    build: () => SettingsScreen(
+      settings: _demoSettings,
+      onChanged: _noop,
+      imeBridge: const ImeBridge(),
+      initialPage: SettingsPage.privacy,
+    ),
+  ),
+  Shot(
+    name: 'settings-about',
+    build: () => SettingsScreen(
+      settings: _demoSettings,
+      onChanged: _noop,
+      imeBridge: const ImeBridge(),
+      initialPage: SettingsPage.about,
     ),
   ),
   Shot(

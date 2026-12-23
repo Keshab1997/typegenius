@@ -10,7 +10,7 @@ abstract final class AppPalette {
   static const Color darkText = Colors.white;
   static const Color darkSecondaryText = Color(0xFF9CA3AF);
 
-  static const Color lightBackground = Color(0xFFF8FAFC);
+  static const Color lightBackground = Color(0xFFEDF1F7);
   static const Color lightSurface = Colors.white;
   static const Color lightKey = Color(0xFFE5E7EB);
   static const Color lightText = Color(0xFF111827);
@@ -33,6 +33,7 @@ ThemeData buildTypeGeniusTheme({
   return ThemeData(
     useMaterial3: true,
     fontFamilyFallback: fontFamilyFallback,
+    iconTheme: IconThemeData(color: accent),
     colorScheme: scheme,
     scaffoldBackgroundColor: dark
         ? AppPalette.darkBackground

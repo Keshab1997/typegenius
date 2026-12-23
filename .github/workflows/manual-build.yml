@@ -23,13 +23,6 @@ jobs:
       build-apk: ${{ inputs.format == 'apk' }}
       build-aab: ${{ inputs.format == 'aab' }}
       artifact-retention-days: 14
-      # AI Key Hub Connected App token, injected at build time from the repo
-      # secret AI_HUB_APP_TOKEN (Settings -> Secrets). Blank values are
-      # skipped by the reusable workflow, so builds still succeed without
-      # it — the app then simply has AI disabled. Never put the token in
-      # source or in the app's Settings UI.
-      dart-defines: |
-        AI_HUB_APP_TOKEN=${{ secrets.AI_HUB_APP_TOKEN }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

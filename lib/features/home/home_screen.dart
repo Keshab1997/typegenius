@@ -129,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               ('AI model', settings.model),
               ('AI tier', settings.tier),
-              ('AI actions used (this device)', '${settings.aiUsageCount}'),
+              ('AI actions used', '${settings.aiUsageCount}'),
               (
                 'Last AI model',
                 settings.lastAiModel.isEmpty ? '—' : settings.lastAiModel,

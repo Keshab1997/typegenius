@@ -125,7 +125,9 @@ class _WelcomePage extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           const Wrap(
-            spacing: 8,
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
             children: <Widget>[
               Chip(label: Text('English')),
               Chip(label: Text('বাংলা')),

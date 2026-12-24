@@ -1,4 +1,5 @@
 import com.keshabstudios.typegenius.VoiceDictation
+import com.keshabstudios.typegenius.AiReplace
 import com.keshabstudios.typegenius.EmojiCatalog
 import com.keshabstudios.typegenius.SpellDiff
 import com.keshabstudios.typegenius.FrequencyDictionary
@@ -108,6 +109,11 @@ fun main() {
     check(SpellDiff.result(parts, parts.indices.toSet()) == before, "spell reject all")
     check(SpellDiff.diff("করে ছি", "করেছি").filter { it.changed }.size == 1, "joined word is one change")
     check(SpellDiff.diff("ঠিক আছে", "ঠিক আছে").none { it.changed }, "no change")
+
+    // 12. AI Insert replaces the sent line
+    check(AiReplace.tail("hi\nami kal asbo  ", "ami kal asbo") == "ami kal asbo  ", "ai tail")
+    check(AiReplace.tail("ami kal asbo na", "ami kal asbo") == null, "ai changed text")
+    check(AiReplace.tail("abc", "") == null, "ai empty source")
 
     println("PURE_IME_CHECK=OK")
 }

@@ -337,7 +337,8 @@ internal fun TypeGeniusIME.runAi(actionDef: AiActionDef) {
         return
     }
     lastAction = actionDef
-    lastOldSelection = if (hadSelection) source else ""
+    aiSource = source
+    aiSourceSelected = hadSelection
     aiStatusView?.text = "${actionDef.label}… (typing is not blocked)"
     aiResultView?.text = ""
     aiResultView?.hint = "Working…"
@@ -386,10 +387,28 @@ internal fun TypeGeniusIME.insertAiResult() {
     val result = aiResultView?.text?.toString()?.trim().orEmpty()
     if (result.isEmpty()) return
     val ic = currentInputConnection ?: return
-    ic.commitText(result, 1)
-    lastInsertedText = result
+    ic.finishComposingText()
+    composingActive = false
+    // Replace exactly what was sent to the AI, never append next to it.
+    val tail = if (aiSourceSelected) {
+        aiSource.takeIf { ic.getSelectedText(0)?.toString() == it }
+    } else {
+        AiReplace.tail(ic.getTextBeforeCursor(aiSource.length + 64, 0)?.toString().orEmpty(), aiSource)
+    }
+    if (tail == null) {
+        aiStatusView?.text = "The text changed. Tap Retry, or use Copy."
+        return
+    }
+    val replacement = if (aiSourceSelected) result else result + tail.substring(aiSource.length)
+    ic.beginBatchEdit()
+    if (!aiSourceSelected) ic.deleteSurroundingText(tail.length, 0)
+    ic.commitText(replacement, 1)
+    ic.endBatchEdit()
+    lastOldSelection = tail
+    lastInsertedText = replacement
+    setBarButtonEnabled(aiInsertButton, false)
     setBarButtonEnabled(aiUndoButton, true)
-    aiStatusView?.text = "Inserted. Tap Undo to restore the previous text."
+    aiStatusView?.text = "Replaced. Tap Undo to restore the previous text."
     currentWord.clear()
 }
 
@@ -406,15 +425,19 @@ internal fun TypeGeniusIME.copyAiResult() {
 internal fun TypeGeniusIME.undoAiInsert() {
     val ic = currentInputConnection ?: return
     val inserted = lastInsertedText
-    if (inserted.isNotEmpty()) {
-        ic.deleteSurroundingText(inserted.length, 0)
-        if (lastOldSelection.isNotEmpty()) {
-            ic.commitText(lastOldSelection, 1)
-        }
-        lastInsertedText = ""
+    if (inserted.isEmpty()) return
+    // Do not delete anything the user typed after inserting.
+    if (ic.getTextBeforeCursor(inserted.length, 0)?.toString() != inserted) {
+        aiStatusView?.text = "The text changed, so it could not be undone."
+        return
     }
+    ic.beginBatchEdit()
+    ic.deleteSurroundingText(inserted.length, 0)
+    ic.commitText(lastOldSelection, 1)
+    ic.endBatchEdit()
+    lastInsertedText = ""
     setBarButtonEnabled(aiUndoButton, false)
+    setBarButtonEnabled(aiInsertButton, true)
     aiStatusView?.text = "Undone."
     currentWord.clear()
 }
-

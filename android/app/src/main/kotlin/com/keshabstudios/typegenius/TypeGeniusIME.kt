@@ -143,6 +143,8 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     internal var aiUndoButton: TextView? = null
     internal var lastAction: AiActionDef? = null
     internal var lastOldSelection: String = ""
+    internal var aiSource: String = ""
+    internal var aiSourceSelected = false
     internal var lastInsertedText: String = ""
     internal var activeSuggestions: List<String> = emptyList()
 

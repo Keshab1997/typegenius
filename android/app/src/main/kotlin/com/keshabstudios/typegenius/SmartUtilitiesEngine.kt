@@ -311,6 +311,17 @@ object SpellDiff {
         parts.indices.joinToString("") { if (it in rejected) parts[it].old else parts[it].new }
 }
 
+/** Finds the text an AI result has to replace when nothing was selected. */
+object AiReplace {
+    /** [source] plus any whitespace after it, or null if it is no longer right before the cursor. */
+    fun tail(textBefore: String, source: String): String? {
+        if (source.isEmpty()) return null
+        val trimmed = textBefore.trimEnd()
+        if (!trimmed.endsWith(source)) return null
+        return source + textBefore.substring(trimmed.length)
+    }
+}
+
 /** Offline word list in most-frequent-first order with fast prefix and typo lookup. */
 class FrequencyDictionary(words: List<String>) {
     private val byRank: List<String> = words.filter { it.isNotBlank() }.distinct()

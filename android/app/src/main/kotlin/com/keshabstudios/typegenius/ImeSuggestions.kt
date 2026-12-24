@@ -169,6 +169,13 @@ internal fun TypeGeniusIME.updateSuggestions() {
                         },
                     ),
                 )
+                // A completion of the word being typed is the primary
+                // suggestion, so tint the centre slot (Gboard-style). A bare
+                // echo of the typed word is not a suggestion worth accenting.
+                val first = candidates.firstOrNull()
+                if (first != null && !first.equals(activeWord, ignoreCase = true)) {
+                    isHighlightedPrimary = true
+                }
             }
         }
         // Surface URL/email smart actions calmly right when user types an entity.
@@ -212,6 +219,8 @@ internal fun TypeGeniusIME.updateSuggestions() {
         noticeView.visibility = View.GONE
         rowViews.visibility = View.VISIBLE
 
+        val autocorrectTarget = resolveAutocorrectTarget(activeWord, arranged)
+        val slotRadius = dp(SUGGESTION_CORNER_DP).toFloat()
         for (i in 0 until 3) {
             val tv = suggestionSlotViews[i]
             val option = arranged[i]
@@ -219,33 +228,62 @@ internal fun TypeGeniusIME.updateSuggestions() {
             if (option != null) {
                 if (tv.text.toString() != option) tv.text = option
                 tv.isClickable = true
+                tv.isFocusable = false
                 val accentHighlight = isCenter && isHighlightedPrimary
+                val isAutocorrect = autocorrectTarget != null && option == autocorrectTarget
                 tv.setTextColor(
                     when {
+                        // Autocorrect candidate is the strongest affordance in the
+                        // strip: it is what will replace the typed word.
+                        isAutocorrect -> palette.aiAccent
                         accentHighlight -> palette.aiAccent
                         isCenter -> palette.mainText
                         else -> palette.secondaryText
                     },
                 )
-                tv.typeface = if (isCenter) suggestionPrimaryFont else suggestionSecondaryFont
-                tv.background = if (isCenter) {
-                    KeyboardTheme.statefulRounded(
+                tv.typeface = if (isCenter || isAutocorrect) suggestionPrimaryFont else suggestionSecondaryFont
+                tv.background = when {
+                    // Autocorrect: solid, gently accented chip.
+                    isAutocorrect -> KeyboardTheme.statefulRounded(
+                        palette.aiTintBg,
+                        palette.aiTintPressedBg,
+                        slotRadius,
+                        palette.aiAccent,
+                        max(1, dp(1f)),
+                    )
+                    // Primary/centre suggestion: subtle resting chip, stronger
+                    // press ripple so the tap reads immediately.
+                    isCenter -> KeyboardTheme.statefulRounded(
+                        if (accentHighlight) palette.aiTintBg else palette.chipBg,
                         palette.chipPressedBg,
-                        palette.iconRippleBg,
-                        dp(8f).toFloat(),
-                        if (accentHighlight) palette.aiAccent else Color.TRANSPARENT,
-                        if (accentHighlight) max(1, dp(0.75f)) else 0,
+                        slotRadius,
+                        if (accentHighlight) palette.aiAccent else 0,
+                        if (accentHighlight) max(1, dp(1f)) else 0,
                     )
-                } else {
-                    KeyboardTheme.statefulRounded(
+                    // Neighbour slots: transparent until pressed (crisp press
+                    // highlight without visual noise).
+                    else -> KeyboardTheme.statefulRounded(
                         Color.TRANSPARENT,
-                        palette.iconRippleBg,
-                        dp(8f).toFloat(),
+                        palette.chipPressedBg,
+                        slotRadius,
                     )
+                }
+                // Long completions ellipsize in the middle so the word stays
+                // recognisable; short ones stay centred and crisp.
+                tv.ellipsize = if (option.length > 12) {
+                    TextUtils.TruncateAt.MIDDLE
+                } else {
+                    TextUtils.TruncateAt.END
+                }
+                tv.contentDescription = when {
+                    isAutocorrect -> "Autocorrect to $option"
+                    isCenter -> "Suggested word $option"
+                    else -> option
                 }
             } else {
                 if (tv.text.isNotEmpty()) tv.text = ""
                 tv.isClickable = false
+                tv.contentDescription = null
                 tv.background = null
             }
         }
@@ -259,6 +297,33 @@ internal fun TypeGeniusIME.updateSuggestions() {
         toolbarExpanded = false
         syncToolbarMode(animate = false)
     }
+}
+
+
+/** Corner radius of one suggestion chip, in dp. */
+private const val SUGGESTION_CORNER_DP = 9f
+
+/**
+ * The candidate that will replace the word being typed, when that candidate is
+ * a correction rather than a plain completion. Returns null when the strip is
+ * showing the user's own word, a starter, or nothing typed — so the accent
+ * autocorrect treatment never appears by accident.
+ */
+private fun TypeGeniusIME.resolveAutocorrectTarget(
+    activeWord: String,
+    arranged: List<String?>,
+): String? {
+    if (!cfg.autocorrect || activeWord.length < 3) return null
+    // Never in code / URL fields — those words are deliberately "misspelled".
+    if (appContext == AppContext.CODE || appContext == AppContext.URL_SEARCH) return null
+    // Only English-style latin words are autocorrected here; Indic scripts go
+    // through transliteration and must not be re-tinted.
+    if (!activeWord.all { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' }) return null
+    val primary = arranged.getOrNull(1) ?: return null
+    if (primary.equals(activeWord, ignoreCase = true)) return null
+    // A completion shares the typed prefix; a correction does not.
+    if (primary.startsWith(activeWord, ignoreCase = true)) return null
+    return primary
 }
 
 

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.Handler
@@ -40,6 +41,13 @@ interface KeyListener {
     fun onSwipeDeleteStep() {}
     fun onSwipeDeleteEnd() {}
     fun isKeyPreviewEnabled(): Boolean = true
+
+    /**
+     * Whether keycaps should cross-fade their pressed state. The IME turns this
+     * off when the system animator duration scale is 0 (accessibility "remove
+     * animations"), in which case keys flip state instantly instead.
+     */
+    fun shouldAnimatePress(): Boolean = true
     fun isGlideAllowedAt(xPx: Float, yPx: Float): Boolean = false
     fun onGlidePath(points: List<Pair<Float, Float>>) {}
 }
@@ -62,12 +70,41 @@ class KeyCapView(
 ) : View(context) {
 
     private val density = metrics.density
-    private val shadowHeightPx = max(1, ((if (palette.isDark) 1.0f else 1.25f) * density).roundToInt())
-    private val cornerPx = metrics.cornerRadiusPx.toFloat()
+    private val isActiveKey = spec.style == KeyStyle.SHIFT && (shiftActive || capsLock)
+    private val shadowHeightPx: Int = resolveShadowHeight()
+    private val cornerBoostPx: Float = if (spec.style == KeyStyle.ENTER) 1.5f * density else 0f
+    private val cornerPx: Float = metrics.cornerRadiusPx.toFloat() + cornerBoostPx
 
-    private val normalBg: Drawable
-    private val pressedBg: Drawable
+    /** Token-driven colour of the glyph drawn on this keycap. */
+    private val fgColor: Int
+
+    /** True for icon-only special keys (backspace / emoji / globe). */
+    private val isIconOnlyKey: Boolean
+
+    /** Token-driven colour of the optional key-cap border (0 = none). */
+    private val keyBorderColor: Int
+
+    private val borderWidthPx: Int
+    private val iconInsetPx: Float
+    private val restBg: Drawable
+    private var activeBg: Drawable
     private val iconDrawable: Drawable?
+
+    // Reused every frame so onDraw() allocates nothing.
+    private val keyRect = RectF()
+    private val facePath = Path()
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+
+    /** 0 = resting, 1 = fully pressed. Animated; only invalidates the view. */
+    private var pressProgress = 0f
+
+    private val pressAnimator = android.animation.ValueAnimator()
+    private val animatePress: Boolean
+    private val accessibilityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
 
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -135,11 +172,16 @@ class KeyCapView(
                 Triple(palette.enterKeyBg, palette.enterKeyPressedBg, palette.specialKeyShadow)
         }
 
-        val borderW = if (palette.keyBorderColor != 0 && spec.style != KeyStyle.ENTER) max(1, (0.9f * density).roundToInt()) else 0
-        normalBg = KeyboardTheme.keyCapDrawable(baseFill, shadowCol, cornerPx, shadowHeightPx, palette.keyBorderColor, borderW)
-        pressedBg = KeyboardTheme.keyCapDrawable(pressFill, shadowCol, cornerPx, shadowHeightPx, palette.keyBorderColor, borderW)
+        // Hairline key-cap border: accent-tinted on an active Shift so the state
+        // reads even in AMOLED where fill contrast is intentionally low.
+        keyBorderColor = when {
+            spec.style == KeyStyle.ENTER -> 0
+            isActiveKey -> palette.aiAccent
+            else -> palette.keyBorderColor
+        }
+        borderWidthPx = if (keyBorderColor != 0) max(1, (0.9f * density).roundToInt()) else 0
 
-        val fgColor = when (spec.style) {
+        fgColor = when (spec.style) {
             KeyStyle.ENTER -> palette.enterIconColor
             KeyStyle.SHIFT -> if (shiftActive || capsLock) palette.aiAccent else palette.mainText
             KeyStyle.SPACE -> palette.secondaryText
@@ -147,7 +189,15 @@ class KeyCapView(
             else -> palette.mainText
         }
 
+        isIconOnlyKey = spec.icon != KeyIcon.NONE && spec.label.isEmpty()
+
         labelPaint.color = fgColor
+        val labelScale = when (spec.style) {
+            KeyStyle.SPECIAL -> SPECIAL_LABEL_SCALE
+            KeyStyle.SPACE -> SPACE_LABEL_SCALE
+            KeyStyle.ENTER -> ENTER_LABEL_SCALE
+            else -> 1f
+        }
         labelPaint.textSize = sp(
             when (spec.style) {
                 KeyStyle.LETTER -> if (spec.label.length > 2) metrics.specialTextSp else metrics.letterTextSp
@@ -156,56 +206,156 @@ class KeyCapView(
                 KeyStyle.SPECIAL -> metrics.specialTextSp
                 KeyStyle.PUNCT -> metrics.letterTextSp
                 else -> metrics.specialTextSp
-            },
+            } * labelScale,
         )
-        if (spec.style == KeyStyle.SPECIAL || spec.style == KeyStyle.SPACE) {
+        // Visual hierarchy: bold primary letters, medium-weight function keys.
+        if (spec.style == KeyStyle.LETTER || spec.style == KeyStyle.PUNCT) {
+            labelPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        } else if (spec.style == KeyStyle.SPECIAL || spec.style == KeyStyle.SPACE || spec.style == KeyStyle.ENTER) {
             labelPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
 
-        hintPaint.color = KeyboardTheme.withAlpha(palette.secondaryText, 0xAD)
+        hintPaint.color = KeyboardTheme.withAlpha(palette.secondaryText, 0xC4)
         hintPaint.textSize = sp(metrics.hintTextSp)
 
+        // Icon-only keys carry a lighter glyph than letter keys; the accent key
+        // keeps full strength so it stays the visual anchor.
+        val glyphColor = when (spec.style) {
+            KeyStyle.ENTER -> palette.enterIconColor
+            KeyStyle.SPACE -> palette.secondaryText
+            else -> if (isIconOnlyKey && !isActiveKey) {
+                KeyboardTheme.withAlpha(fgColor, 0xE0)
+            } else {
+                fgColor
+            }
+        }
+        iconInsetPx = if (spec.style == KeyStyle.ENTER || isActiveKey) 0f else (0.5f * density)
+
         iconDrawable = when (spec.icon) {
-            KeyIcon.SHIFT -> KeyboardIcons.shift(fgColor, shiftActive, capsLock)
-            KeyIcon.BACKSPACE -> KeyboardIcons.backspace(fgColor)
-            KeyIcon.EMOJI -> KeyboardIcons.emoji(palette.secondaryText)
-            KeyIcon.GLOBE -> KeyboardIcons.globe(palette.secondaryText)
+            KeyIcon.SHIFT -> KeyboardIcons.shift(glyphColor, shiftActive, capsLock)
+            KeyIcon.BACKSPACE -> KeyboardIcons.backspace(glyphColor)
+            KeyIcon.EMOJI -> KeyboardIcons.emoji(glyphColor)
+            KeyIcon.GLOBE -> KeyboardIcons.globe(glyphColor)
             KeyIcon.ENTER -> KeyboardIcons.enter(palette.enterIconColor, imeAction)
             KeyIcon.NONE -> null
         }
+
+        // The border is painted in onDraw() (so it can fade with the press tint),
+        // except when press animation is disabled, where the drawable carries it.
+        animatePress = listener.shouldAnimatePress()
+        val drawableBorderW = if (animatePress) 0 else borderWidthPx
+        restBg = KeyboardTheme.keyCapDrawable(baseFill, shadowCol, cornerPx, shadowHeightPx, keyBorderColor, drawableBorderW)
+        activeBg = KeyboardTheme.keyCapDrawable(pressFill, shadowCol, cornerPx, shadowHeightPx, keyBorderColor, drawableBorderW)
+
+        if (animatePress) {
+            pressAnimator.addUpdateListener { animator ->
+                pressProgress = animator.animatedValue as Float
+                invalidate()
+            }
+        }
+    }
+
+    /** Depth lip under the key face: crisp in light mode, restrained in dark mode. */
+    private fun resolveShadowHeight(): Int {
+        val factor = when {
+            palette.isDark -> if (spec.style == KeyStyle.ENTER) 1.2f else 1.0f
+            spec.style == KeyStyle.ENTER -> 1.7f
+            spec.style == KeyStyle.LETTER || spec.style == KeyStyle.NUMBER -> 1.35f
+            else -> 1.15f
+        }
+        return max(1, (factor * density).roundToInt())
     }
 
     private fun sp(value: Float): Float =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
 
     override fun onDraw(canvas: Canvas) {
-        val bg = if (keyPressed) pressedBg else normalBg
-        bg.setBounds(0, 0, width, height)
-        bg.draw(canvas)
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0) return
+        val press = pressProgress
+        val animate = animatePress
 
-        val faceHeight = height - shadowHeightPx
-        val cx = width / 2f
-        val cy = faceHeight / 2f
+        // 1) Resting keycap (face + depth lip) — one prebuilt drawable, no allocation.
+        restBg.setBounds(0, 0, w, h)
+        restBg.draw(canvas)
 
-        if (spec.hint.isNotEmpty() && width >= (24 * density)) {
-            val padEnd = (4.5f * density)
-            val padTop = (3.4f * density) - hintPaint.fontMetrics.ascent * 0.82f
-            canvas.drawText(spec.hint, width - padEnd, padTop, hintPaint)
+        // 2) Press tint, cross-faded over the resting face. `activeBg` is built
+        //    once from the palette's pressed token, so this only adjusts the
+        //    drawable alpha — zero allocation while typing.
+        if (animate) {
+            if (press > 0.01f) {
+                activeBg.setBounds(0, 0, w, h)
+                activeBg.alpha = (255 * press).roundToInt().coerceIn(0, 255)
+                activeBg.draw(canvas)
+                activeBg.alpha = 255
+            }
+        } else if (keyPressed) {
+            activeBg.setBounds(0, 0, w, h)
+            activeBg.draw(canvas)
         }
 
-        if (iconDrawable != null) {
-            val iconSize = metrics.keyIconSizePx.coerceAtMost((minOf(width, faceHeight) * 0.62f).roundToInt())
+        val faceHeight = h - shadowHeightPx
+        val cx = w / 2f
+        val cy = faceHeight / 2f
+
+        // 3) Hairline key-cap border (optional) and the accessibility focus ring.
+        if (keyBorderColor != 0 && borderWidthPx > 0 && animate) {
+            strokeFaceBorder(canvas, w, faceHeight, keyBorderColor, press)
+        }
+        if (isAccessibilityFocused) {
+            val ringInset = max(1f, 1f * density)
+            accessibilityPaint.color = palette.aiAccent
+            accessibilityPaint.strokeWidth = max(1f, 1.6f * density)
+            keyRect.set(ringInset, ringInset, w - ringInset, faceHeight - ringInset)
+            canvas.drawRoundRect(keyRect, cornerPx, cornerPx, accessibilityPaint)
+        }
+
+        // 4) Glyph. The key face dips ~0.8dp when pressed so the cap reads as
+        //    physically travelled without scaling text (Gboard-style, no jank).
+        val dip = if (animate) press * 0.8f * density else 0f
+        val glyphCy = cy + dip
+
+        if (spec.hint.isNotEmpty() && w >= (24 * density)) {
+            // Corner hint: tucked into the top-right of the key face, but pushed
+            // further out on wide keys (space, wide specials) so it never crowds
+            // the primary glyph.
+            val wide = spec.style == KeyStyle.SPACE || spec.style == KeyStyle.SPECIAL
+            val padEnd = if (wide) 6.5f * density else 4.5f * density
+            val padTop = (3.4f * density) - hintPaint.fontMetrics.ascent * 0.82f
+            canvas.drawText(spec.hint, w - padEnd, padTop + dip, hintPaint)
+        }
+
+        val icon = iconDrawable
+        if (icon != null) {
+            val iconSize = (metrics.keyIconSizePx - (iconInsetPx * 2f).roundToInt())
+                .coerceAtMost((minOf(w, faceHeight) * 0.62f).roundToInt())
+                .coerceAtLeast(1)
             val half = iconSize / 2
-            val top = (cy - half).roundToInt()
+            val top = (glyphCy - half).roundToInt()
             val left = (cx - half).roundToInt()
-            iconDrawable.setBounds(left, top, left + iconSize, top + iconSize)
-            iconDrawable.draw(canvas)
+            icon.setBounds(left, top, left + iconSize, top + iconSize)
+            icon.draw(canvas)
         } else if (spec.label.isNotEmpty()) {
             val fm = labelPaint.fontMetrics
             // Optical vertical centering slightly accounts for baseline metrics on Latin & Indic scripts.
-            val baseline = cy - (fm.ascent + fm.descent) / 2f
+            val baseline = glyphCy - (fm.ascent + fm.descent) / 2f
             canvas.drawText(spec.label, cx, baseline, labelPaint)
         }
+    }
+
+    /** Strokes the key face's rounded border inset by half the stroke width. */
+    private fun strokeFaceBorder(canvas: Canvas, w: Int, faceHeight: Int, color: Int, press: Float) {
+        val half = borderWidthPx / 2f
+        keyRect.set(half, half, w - half, faceHeight - half)
+        facePath.reset()
+        facePath.addRoundRect(keyRect, cornerPx - half, cornerPx - half, Path.Direction.CW)
+        borderPaint.color = color
+        // Border firms up slightly while pressed so the tap reads on the face too.
+        val baseAlpha = if (isActiveKey) 0xFF else 0xC8
+        borderPaint.alpha = (baseAlpha + (0x37 * press)).roundToInt().coerceAtMost(0xFF)
+        borderPaint.strokeWidth = borderWidthPx.toFloat()
+        canvas.drawPath(facePath, borderPaint)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -221,9 +371,7 @@ class KeyCapView(
                 downRawX = event.rawX
                 lastRawX = event.rawX
                 lastDownX = event.x
-                invalidate()
-                animate().cancel()
-                animate().scaleX(0.955f).scaleY(0.955f).setDuration(35L).start()
+                setPressState(true)
                 listener.onKeyPressFeedback(this)
 
                 if (listener.isKeyPreviewEnabled() &&
@@ -360,6 +508,7 @@ class KeyCapView(
     }
 
     override fun onDetachedFromWindow() {
+        pressAnimator.cancel()
         handler.removeCallbacks(longPressRunnable)
         handler.removeCallbacks(dismissPreviewRunnable)
         dismissPreviewPopup()
@@ -467,6 +616,15 @@ class KeyCapView(
     }
 
     companion object {
+        /** Press-in / release-out timings — short enough to feel instant. */
+        private const val PRESS_IN_MS = 40L
+        private const val PRESS_OUT_MS = 90L
+
+        /** Function key labels sit slightly under the letter cap size. */
+        private const val SPECIAL_LABEL_SCALE = 0.94f
+        private const val SPACE_LABEL_SCALE = 0.96f
+        private const val ENTER_LABEL_SCALE = 1.04f
+
         private val BENGALI_DEPENDENT_MARKS = setOf(
             0x0981, 0x0982, 0x0983, // chandrabindu, anusvara, visarga
             0x09BE, 0x09BF, 0x09C0, 0x09C1, 0x09C2, 0x09C3, // aa, i, ii, u, uu, rri
@@ -475,10 +633,30 @@ class KeyCapView(
     }
 
     private fun resetVisualState() {
-        keyPressed = false
-        invalidate()
-        animate().cancel()
-        animate().scaleX(1f).scaleY(1f).setDuration(60L).start()
+        setPressState(false)
+    }
+
+    /**
+     * Drives the pressed visual. When the host animates presses we run a short
+     * ValueAnimator that only invalidates this view (no allocation per frame, no
+     * layout pass, no RenderNode scale of the text). Otherwise we flip instantly.
+     */
+    private fun setPressState(pressed: Boolean) {
+        keyPressed = pressed
+        if (!animatePress) {
+            pressProgress = if (pressed) 1f else 0f
+            invalidate()
+            return
+        }
+        val target = if (pressed) 1f else 0f
+        if (pressProgress == target && !pressAnimator.isRunning) {
+            invalidate()
+            return
+        }
+        pressAnimator.cancel()
+        pressAnimator.duration = if (pressed) PRESS_IN_MS else PRESS_OUT_MS
+        pressAnimator.setFloatValues(pressProgress, target)
+        pressAnimator.start()
     }
 
     private fun showAlternatePopup() {
@@ -487,22 +665,25 @@ class KeyCapView(
         selectedAltIndex = 0
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            val padH = (6 * density).roundToInt()
-            val padV = (5 * density).roundToInt()
+            val padH = (5 * density).roundToInt()
+            val padV = (4 * density).roundToInt()
             setPadding(padH, padV, padH, padV)
             background = KeyboardTheme.roundedRect(
                 palette.popupBg,
-                (10 * density),
+                (12 * density),
                 palette.popupStroke,
-                max(1, (0.75f * density).roundToInt()),
+                max(1, (1f * density).roundToInt()),
             )
-            elevation = 6 * density
+            elevation = 8 * density
         }
         val itemViews = ArrayList<TextView>(alts.size)
         val hasWideLabels = alts.any { it.length >= 4 }
-        val itemW = max((32 * density).roundToInt(), width)
-        val itemH = (36 * density).roundToInt()
-        val padWideH = (10 * density).roundToInt()
+        val itemW = max((34 * density).roundToInt(), width)
+        // 44dp-tall cells keep the popup a comfortable slide target even though
+        // the finger is already down (long-press drag selection).
+        val itemH = (44 * density).roundToInt()
+        val padWideH = (12 * density).roundToInt()
+        val itemRadius = 9 * density
         for ((idx, ch) in alts.withIndex()) {
             val tv = TextView(context).apply {
                 text = ch
@@ -511,8 +692,9 @@ class KeyCapView(
                 gravity = Gravity.CENTER
                 if (hasWideLabels) setPadding(padWideH, 0, padWideH, 0)
                 setTextColor(if (idx == 0) palette.enterIconColor else palette.mainText)
+                if (idx == 0) setTypeface(typeface, Typeface.BOLD)
                 background = if (idx == 0) {
-                    KeyboardTheme.roundedRect(palette.aiAccent, 7 * density)
+                    KeyboardTheme.roundedRect(palette.aiAccent, itemRadius)
                 } else {
                     null
                 }
@@ -568,8 +750,9 @@ class KeyCapView(
             for (i in views.indices) {
                 val active = i == best
                 views[i].setTextColor(if (active) palette.enterIconColor else palette.mainText)
+                views[i].setTypeface(views[i].typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                 views[i].background = if (active) {
-                    KeyboardTheme.roundedRect(palette.aiAccent, 7 * density)
+                    KeyboardTheme.roundedRect(palette.aiAccent, 9 * density)
                 } else {
                     null
                 }
@@ -710,15 +893,18 @@ class GlideKeyboardContainer(
     private val listener: KeyListener,
 ) : FrameLayout(context) {
 
-    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = KeyboardTheme.withAlpha(accentColor, 0xCC)
+    private val trailColor = accentColor
+    private val trailPath = Path()
+    // Parallel primitive buffers: recording a glide point must not allocate a Pair
+    // on every MotionEvent, and the trail is tapered by age in dispatchDraw().
+    private val pointX = FloatArray(MAX_TRAIL_POINTS)
+    private val pointY = FloatArray(MAX_TRAIL_POINTS)
+    private var pointCount = 0
+    private val segmentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        strokeWidth = 6f * density
     }
-    private val trailPath = Path()
-    private val recordedPoints = ArrayList<Pair<Float, Float>>(64)
     private var startX = 0f
     private var startY = 0f
     private var trackingEligible = false
@@ -733,9 +919,26 @@ class GlideKeyboardContainer(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (gliding && !trailPath.isEmpty) {
-            canvas.drawPath(trailPath, trailPaint)
+        if (!gliding || pointCount < 2) return
+        // Gboard-style comet trail: older segments are thinner and fainter, the
+        // head under the finger stays full strength. Reuses one Paint.
+        val baseWidth = 6f * density
+        var i = 1
+        while (i < pointCount) {
+            val t = i.toFloat() / (pointCount - 1)
+            segmentPaint.strokeWidth = baseWidth * (0.35f + 0.65f * t)
+            segmentPaint.color = KeyboardTheme.withAlpha(
+                trailColor,
+                (0x38 + (0xA0 * t)).roundToInt(),
+            )
+            canvas.drawLine(pointX[i - 1], pointY[i - 1], pointX[i], pointY[i], segmentPaint)
+            i++
         }
+        // Soft dot under the fingertip.
+        segmentPaint.color = KeyboardTheme.withAlpha(trailColor, 0xE0)
+        segmentPaint.style = Paint.Style.FILL
+        canvas.drawCircle(pointX[pointCount - 1], pointY[pointCount - 1], baseWidth * 0.72f, segmentPaint)
+        segmentPaint.style = Paint.Style.STROKE
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -744,11 +947,10 @@ class GlideKeyboardContainer(
                 startX = ev.x
                 startY = ev.y
                 gliding = false
-                trailPath.reset()
-                recordedPoints.clear()
+                pointCount = 0
                 trackingEligible = listener.isGlideAllowedAt(ev.x, ev.y)
                 if (trackingEligible) {
-                    recordedPoints.add(ev.x to ev.y)
+                    appendPoint(ev.x, ev.y)
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -756,9 +958,7 @@ class GlideKeyboardContainer(
                     val dist = hypot(ev.x - startX, ev.y - startY)
                     if (dist >= startThresholdPx) {
                         gliding = true
-                        trailPath.moveTo(startX, startY)
-                        trailPath.lineTo(ev.x, ev.y)
-                        recordedPoints.add(ev.x to ev.y)
+                        appendPoint(ev.x, ev.y)
                         invalidate()
                         return true
                     }
@@ -776,20 +976,31 @@ class GlideKeyboardContainer(
         if (!gliding) return super.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                val last = recordedPoints.lastOrNull()
-                if (last == null || hypot(event.x - last.first, event.y - last.second) >= 5f * density) {
-                    recordedPoints.add(event.x to event.y)
-                    trailPath.lineTo(event.x, event.y)
+                if (pointCount == 0) {
+                    appendPoint(event.x, event.y)
+                    invalidate()
+                    return true
+                }
+                val dx = event.x - pointX[pointCount - 1]
+                val dy = event.y - pointY[pointCount - 1]
+                if (hypot(dx, dy) >= 5f * density) {
+                    appendPoint(event.x, event.y)
                     invalidate()
                 }
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                val pts = recordedPoints.toList()
+                // Snapshot into the List<Pair<...>> the listener contract needs;
+                // this happens once per completed glide, not per touch move.
+                val pts = ArrayList<Pair<Float, Float>>(pointCount)
+                var i = 0
+                while (i < pointCount) {
+                    pts.add(pointX[i] to pointY[i])
+                    i++
+                }
                 gliding = false
                 trackingEligible = false
-                trailPath.reset()
-                recordedPoints.clear()
+                pointCount = 0
                 invalidate()
                 listener.onGlidePath(pts)
                 return true
@@ -797,13 +1008,28 @@ class GlideKeyboardContainer(
             MotionEvent.ACTION_CANCEL -> {
                 gliding = false
                 trackingEligible = false
-                trailPath.reset()
-                recordedPoints.clear()
+                pointCount = 0
                 invalidate()
                 return true
             }
         }
         return true
+    }
+
+    /** Appends a sample, dropping the oldest point once the buffer is full. */
+    private fun appendPoint(x: Float, y: Float) {
+        if (pointCount >= MAX_TRAIL_POINTS) {
+            System.arraycopy(pointX, 1, pointX, 0, MAX_TRAIL_POINTS - 1)
+            System.arraycopy(pointY, 1, pointY, 0, MAX_TRAIL_POINTS - 1)
+            pointCount = MAX_TRAIL_POINTS - 1
+        }
+        pointX[pointCount] = x
+        pointY[pointCount] = y
+        pointCount++
+    }
+
+    private companion object {
+        const val MAX_TRAIL_POINTS = 96
     }
 }
 
@@ -863,17 +1089,25 @@ internal class KeyPreviewBubbleView(
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = palette.popupBg
+        // Token-driven shadow: a touch deeper in dark themes, soft and low in
+        // light themes so the balloon lifts off the keys without a halo.
         setShadowLayer(
-            if (palette.isDark) 7f * density else 6f * density,
+            if (palette.isDark) 6.5f * density else 5f * density,
             0f,
-            2.5f * density,
-            if (palette.isDark) 0x66000000 else 0x2E000000,
+            if (palette.isDark) 2.5f * density else 2f * density,
+            // Shadow tint comes from the theme's own key-shadow token, so dark,
+            // AMOLED and every preset stay coherent (no hard-coded hex).
+            KeyboardTheme.withAlpha(
+                if (palette.isDark) palette.normalKeyShadow else palette.secondaryText,
+                if (palette.isDark) 0x59 else 0x29,
+            ),
         )
     }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = max(1f, 0.5f * density)
-        color = KeyboardTheme.withAlpha(0xFF202124.toInt(), 0x16)
+        strokeWidth = max(1f, 0.75f * density)
+        // Theme token (not a literal) so presets and AMOLED stay coherent.
+        color = palette.popupStroke
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -888,7 +1122,7 @@ internal class KeyPreviewBubbleView(
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.RIGHT
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        color = KeyboardTheme.withAlpha(palette.secondaryText, 0xB8)
+        color = KeyboardTheme.withAlpha(palette.secondaryText, 0xA8)
         textSize = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
             10.5f,
@@ -957,9 +1191,7 @@ internal class KeyPreviewBubbleView(
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawPath(bubblePath, fillPaint)
-        if (!palette.isDark) {
-            canvas.drawPath(bubblePath, strokePaint)
-        }
+        canvas.drawPath(bubblePath, strokePaint)
 
         val cx = (headLeft + headRight) / 2f
         val cy = (headTop + headBottom) / 2f + 1.5f * density

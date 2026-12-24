@@ -43,6 +43,11 @@ import kotlin.math.roundToInt
 /** Extracted from TypeGeniusIME.kt for easier maintenance. */
 
 internal fun TypeGeniusIME.switchLanguageMode(newLang: String, newBnMode: String, newHiMode: String = hiInputMode) {
+    // Finish the old script's composing span before changing transliteration rules.
+    flushTransliteration()
+    currentInputConnection?.finishComposingText()
+    stopDeleteRepeat()
+    lastSpaceTapMs = 0L
     languageCode = newLang
     bnInputMode = if (newBnMode == "native") "native" else "phonetic"
     hiInputMode = if (newHiMode == "native") "native" else "phonetic"
@@ -88,6 +93,7 @@ internal fun TypeGeniusIME.handleShiftTap() {
 
 internal fun TypeGeniusIME.stopDeleteRepeat() {
     deleteHandler.removeCallbacks(deleteRepeat)
+    deleteRepeatCount = 0
 }
 
 
@@ -161,7 +167,9 @@ internal fun TypeGeniusIME.commitSeparator(separator: String) {
     val beforeText = ic.getTextBeforeCursor(8, 0)?.toString().orEmpty()
 
     // 1. Double-space -> ". " (EN) or "। " (BN/HI)
-    if (separator == " " && currentWord.isEmpty()) {
+    if (separator == " " && currentWord.isEmpty() && !numpadMode &&
+        appContext != AppContext.CODE && appContext != AppContext.URL_SEARCH &&
+        currentInputEditorInfo?.inputType?.and(InputType.TYPE_MASK_VARIATION) != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) {
         val dbl = TypingExperienceEngine.doubleSpaceReplacement(
             textBefore = beforeText,
             elapsedMs = now - lastSpaceTapMs,
@@ -179,7 +187,8 @@ internal fun TypeGeniusIME.commitSeparator(separator: String) {
             return
         }
     }
-    if (separator == " ") lastSpaceTapMs = now else lastSpaceTapMs = 0L
+    if (separator == " " && !numpadMode && appContext != AppContext.URL_SEARCH &&
+        appContext != AppContext.CODE) lastSpaceTapMs = now else lastSpaceTapMs = 0L
 
     // 2. Smart punctuation spacing: remove extra trailing space before `, . । ? ! ; :`
     if (currentWord.isEmpty() && TypingExperienceEngine.shouldTrimSpaceBeforePunct(beforeText, separator)) {
@@ -243,6 +252,7 @@ internal fun TypeGeniusIME.commitEnter() {
     lastCommittedWord = ""
     currentWord.clear()
     pendingUndo = null
+    lastSpaceTapMs = 0L
     val action = currentImeAction()
     if (action != EditorInfo.IME_ACTION_NONE &&
         action != EditorInfo.IME_ACTION_UNSPECIFIED &&

@@ -208,13 +208,13 @@ object KeyboardLayoutEngine {
         }
 
         val sidePadDp = when {
-            contentWidthDp < 350f -> 3.0f
+            contentWidthDp <= 340f -> 2.5f
             contentWidthDp < 460f -> 3.5f
             else -> 6.0f
         }
         val hGapDp = when {
-            contentWidthDp < 350f -> 3.5f
-            contentWidthDp < 400f -> 4.5f
+            contentWidthDp <= 340f -> 3.0f
+            contentWidthDp < 400f -> 4.0f
             contentWidthDp < 480f -> 5.0f
             else -> 6.0f
         }
@@ -239,22 +239,22 @@ object KeyboardLayoutEngine {
         val baseBotPadDp: Float
         if (isLandscape) {
             baseToolbarDp = 36f
-            baseNumRowDp = 28f
-            baseRowDp = 34f
+            baseNumRowDp = 30f
+            baseRowDp = 38f
             baseVGapDp = 5f
             baseTopPadDp = 4f
             baseBotPadDp = 6f
         } else if (numberRow) {
             baseToolbarDp = 42f
-            baseNumRowDp = 34f
-            baseRowDp = 43f
+            baseNumRowDp = 36f
+            baseRowDp = 45f
             baseVGapDp = 7f
             baseTopPadDp = 5f
             baseBotPadDp = 9f
         } else {
             baseToolbarDp = 42f
             baseNumRowDp = 0f
-            baseRowDp = 44f
+            baseRowDp = 46f
             baseVGapDp = 7.5f
             baseTopPadDp = 6f
             baseBotPadDp = 9f
@@ -289,7 +289,7 @@ object KeyboardLayoutEngine {
         val numberTextSp = (16.5f * widthFactor).coerceIn(14.5f, 18.5f)
         val specialTextSp = (13.5f * widthFactor).coerceIn(12f, 15.5f)
         val spaceLabelSp = (12.5f * widthFactor).coerceIn(11f, 14f)
-        val hintTextSp = (9.5f * widthFactor).coerceIn(8f, 10.5f)
+        val hintTextSp = (10f * widthFactor).coerceIn(8.5f, 11f)
 
         val toolbarIconSizePx = dpToPx((20f * effectiveScale.coerceIn(0.88f, 1.08f)), safeDensity)
         val keyIconSizePx = dpToPx((21f * effectiveScale.coerceIn(0.86f, 1.10f) * widthFactor.coerceIn(0.92f, 1.06f)), safeDensity)

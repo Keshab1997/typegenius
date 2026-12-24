@@ -25,6 +25,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -162,10 +163,12 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal val deleteHandler = Handler(Looper.getMainLooper())
+    internal var deleteRepeatCount = 0
     internal val deleteRepeat = object : Runnable {
         override fun run() {
             deleteOnce()
-            deleteHandler.postDelayed(this, 52L)
+            deleteRepeatCount++
+            deleteHandler.postDelayed(this, (80L - deleteRepeatCount * 3L).coerceAtLeast(42L))
         }
     }
     internal val voice by lazy { VoiceController(this) }
@@ -286,6 +289,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        panelContainer?.getChildAt(0)?.animate()?.cancel()
         super.onConfigurationChanged(newConfig)
         refreshThemeAndGeometry(force = true)
         when (currentKind) {
@@ -348,6 +352,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     internal fun isPrivate(): Boolean = sensitive || incognitoMode
 
     override fun onDestroy() {
+        panelContainer?.getChildAt(0)?.animate()?.cancel()
         stopDeleteRepeat()
         persistHabitsIfDirty()
         if (clipListenerRegistered) {
@@ -666,6 +671,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     override fun onBackspaceRepeatStart() {
         deleteHandler.removeCallbacks(deleteRepeat)
+        deleteRepeatCount = 0
         deleteHandler.post(deleteRepeat)
     }
 
@@ -716,12 +722,20 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             LinearLayout.LayoutParams.MATCH_PARENT,
             targetHeight,
         )
+        // Cancel the outgoing animator before detaching its view. Reused keyboard views
+        // must never inherit an interrupted panel's opacity or translation.
+        container.getChildAt(0)?.animate()?.cancel()
+        view.animate().cancel()
         container.removeAllViews()
+        (view.parent as? ViewGroup)?.removeView(view)
         container.addView(view)
+        view.alpha = 1f
+        view.translationY = 0f
         if (animate) {
             view.alpha = 0f
             view.translationY = dp(8f).toFloat()
-            view.animate().alpha(1f).translationY(0f).setDuration(120L).start()
+            view.animate().alpha(1f).translationY(0f)
+                .setInterpolator(DecelerateInterpolator(1.5f)).setDuration(140L).start()
         }
     }
 

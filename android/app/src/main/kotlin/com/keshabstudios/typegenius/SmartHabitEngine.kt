@@ -48,6 +48,7 @@ class SmartHabitEngine {
     val learnedPhraseCount: Int
         get() = phraseFreq.size
 
+    @Synchronized
     fun reset() {
         wordFreq.clear()
         bigramFreq.clear()
@@ -59,44 +60,48 @@ class SmartHabitEngine {
     }
 
     /** Records a committed word and its preceding word to learn real-time habits. */
+    @Synchronized
     fun recordWord(word: String, previousWord: String = "") {
         val clean = word.trim()
-        if (clean.length < 2 || clean.length > 32) return
+        if (clean.length !in 2..32 || clean.any { it.isWhitespace() } || clean.none { it.isLetter() }) return
         val key = clean
-        wordFreq[key] = (wordFreq[key] ?: 0) + 1
+        wordFreq[key] = increment(wordFreq[key])
         trimMap(wordFreq, MAX_WORDS)
 
         val prev = previousWord.trim().lowercase()
-        if (prev.length >= 1 && prev.length <= 24) {
+        if (prev.length in 2..24 && prev.any { it.isLetter() } && prev.none { it.isWhitespace() }) {
             val nexts = bigramFreq.getOrPut(prev) { LinkedHashMap() }
-            nexts[key] = (nexts[key] ?: 0) + 1
+            nexts[key] = increment(nexts[key])
             trimMap(nexts, MAX_NEXT_PER_WORD)
             trimOuterMap(bigramFreq, MAX_BIGRAM_LEADS)
 
             val phrase = "${previousWord.trim()} $clean"
             if (phrase.length in 5..40) {
-                phraseFreq[phrase] = (phraseFreq[phrase] ?: 0) + 1
+                phraseFreq[phrase] = increment(phraseFreq[phrase])
                 trimMap(phraseFreq, MAX_PHRASES)
             }
         }
     }
 
     /** Records a tapped emoji so favorite emojis auto-promote to the shortcut strip. */
+    @Synchronized
     fun recordEmoji(emoji: String) {
         if (emoji.isBlank() || emoji.length > 8) return
-        emojiFreq[emoji] = (emojiFreq[emoji] ?: 0) + 1
+        emojiFreq[emoji] = increment(emojiFreq[emoji])
         trimMap(emojiFreq, MAX_EMOJIS)
     }
 
     /** Updates rolling inter-key cadence for subtle adaptive Space-bar sizing. */
+    @Synchronized
     fun recordKeyInterval(deltaMs: Long) {
         if (deltaMs !in 35L..1500L) return
         val alpha = if (keySamples < 10) 0.35f else 0.12f
         speedEmaMs = speedEmaMs * (1f - alpha) + deltaMs.toFloat() * alpha
-        keySamples++
+        keySamples = increment(keySamples)
     }
 
     /** Gently grows the Space bar when the user deletes near-Space typos repeatedly. */
+    @Synchronized
     fun recordSpaceMiss() {
         spaceMissCount = (spaceMissCount + 1).coerceAtMost(24)
     }
@@ -106,6 +111,7 @@ class SmartHabitEngine {
      * typing speed and Space-miss habits — never shrinks letter keys below
      * comfortable touch targets.
      */
+    @Synchronized
     fun adaptiveSpaceBoost(): Float {
         val speedBoost = if (keySamples >= 20 && speedEmaMs < 190f) {
             ((190f - speedEmaMs) / 140f).coerceIn(0f, 1f) * 0.08f
@@ -117,6 +123,7 @@ class SmartHabitEngine {
     }
 
     /** Top learned words matching [prefix], ordered by frequency. */
+    @Synchronized
     fun learnedCompletions(prefix: String, limit: Int = 3): List<String> {
         if (prefix.isEmpty()) return emptyList()
         val lower = prefix.lowercase()
@@ -132,6 +139,7 @@ class SmartHabitEngine {
     }
 
     /** Top learned next-word predictions following [previousWord]. */
+    @Synchronized
     fun learnedNextWords(previousWord: String, limit: Int = 3): List<String> {
         val key = previousWord.trim().lowercase()
         if (key.isEmpty()) return emptyList()
@@ -145,6 +153,7 @@ class SmartHabitEngine {
     }
 
     /** Auto-promoted frequent phrases (used >= 2 times) + top learned emojis. */
+    @Synchronized
     fun topShortcuts(language: String, context: AppContext): List<String> {
         val out = mutableListOf<String>()
         phraseFreq.entries
@@ -176,7 +185,7 @@ class SmartHabitEngine {
      * so bilingual users get instant native-script suggestions without switching first.
      */
     fun detectBilingualHint(word: String, activeLanguage: String): BilingualHint? {
-        if (activeLanguage != "en" || word.length < 2) return null
+        if (activeLanguage != "en" || word.length < 3 || word.any { !it.isLetter() || it !in 'A'..'Z' && it !in 'a'..'z' }) return null
         val lower = word.lowercase()
         if (lower in BANGLISH_TRIGGERS) {
             return BilingualHint(Transliteration.convert(lower, "bn"), "bn")
@@ -286,6 +295,7 @@ class SmartHabitEngine {
     }
 
     /** Compact line-based persistence (zero Android/JSON dependency, crash-safe). */
+    @Synchronized
     fun serialize(): String {
         val sb = StringBuilder()
         sb.append("v1\t").append(speedEmaMs).append('\t').append(keySamples).append('\t').append(spaceMissCount).append('\n')
@@ -300,33 +310,56 @@ class SmartHabitEngine {
         return sb.toString()
     }
 
+    @Synchronized
     fun restore(raw: String) {
         reset()
         if (raw.isBlank()) return
-        for (line in raw.lineSequence()) {
+        for (line in raw.take(MAX_SERIALIZED_CHARS).lineSequence().take(MAX_RESTORE_LINES)) {
             val parts = line.split('\t')
             if (parts.isEmpty()) continue
             try {
                 when (parts[0]) {
                     "v1" -> if (parts.size >= 4) {
-                        speedEmaMs = parts[1].toFloat().coerceIn(50f, 1500f)
+                        speedEmaMs = parts[1].toFloat().takeIf { it.isFinite() }?.coerceIn(50f, 1500f) ?: 260f
                         keySamples = parts[2].toInt().coerceAtLeast(0)
                         spaceMissCount = parts[3].toInt().coerceIn(0, 24)
                     }
-                    "W" -> if (parts.size >= 3) wordFreq[unesc(parts[1])] = parts[2].toInt().coerceAtLeast(1)
-                    "B" -> if (parts.size >= 4) {
+                    "W" -> if (parts.size == 3) {
+                        val key = unesc(parts[1])
+                        if (key.length in 2..32 && key.none { it.isWhitespace() } && key.any { it.isLetter() })
+                            wordFreq[key] = parts[2].toInt().coerceAtLeast(1)
+                    }
+                    "B" -> if (parts.size == 4) {
                         val lead = unesc(parts[1])
                         val next = unesc(parts[2])
-                        bigramFreq.getOrPut(lead) { LinkedHashMap() }[next] = parts[3].toInt().coerceAtLeast(1)
+                        if (lead.length in 2..24 && lead.any { it.isLetter() } && lead.none { it.isWhitespace() } &&
+                            next.length in 2..32 && next.any { it.isLetter() } && next.none { it.isWhitespace() }) {
+                            val entries = bigramFreq.getOrPut(lead) { LinkedHashMap() }
+                            entries[next] = parts[3].toInt().coerceAtLeast(1)
+                            trimMap(entries, MAX_NEXT_PER_WORD)
+                        }
                     }
-                    "P" -> if (parts.size >= 3) phraseFreq[unesc(parts[1])] = parts[2].toInt().coerceAtLeast(1)
-                    "E" -> if (parts.size >= 3) emojiFreq[unesc(parts[1])] = parts[2].toInt().coerceAtLeast(1)
+                    "P" -> if (parts.size == 3) {
+                        val phrase = unesc(parts[1])
+                        if (phrase.length in 5..40 && phrase.any { it.isLetter() })
+                            phraseFreq[phrase] = parts[2].toInt().coerceAtLeast(1)
+                    }
+                    "E" -> if (parts.size == 3) {
+                        val emoji = unesc(parts[1])
+                        if (emoji.isNotBlank() && emoji.length <= 8) emojiFreq[emoji] = parts[2].toInt().coerceAtLeast(1)
+                    }
                 }
             } catch (_: Exception) {
                 // Skip any malformed line cleanly.
             }
         }
+        trimMap(wordFreq, MAX_WORDS)
+        trimMap(phraseFreq, MAX_PHRASES)
+        trimMap(emojiFreq, MAX_EMOJIS)
+        trimOuterMap(bigramFreq, MAX_BIGRAM_LEADS)
     }
+
+    private fun increment(value: Int?): Int = if (value == null) 1 else if (value == Int.MAX_VALUE) value else value + 1
 
     private fun esc(s: String): String =
         s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
@@ -361,11 +394,13 @@ class SmartHabitEngine {
 
     private fun trimOuterMap(map: LinkedHashMap<String, LinkedHashMap<String, Int>>, cap: Int) {
         if (map.size <= cap) return
-        val dropKeys = map.entries.sortedBy { (_, v) -> v.values.sum() }.take(map.size - cap).map { it.key }
+        val dropKeys = map.entries.sortedBy { (_, v) -> v.values.sumOf { it.toLong() } }.take(map.size - cap).map { it.key }
         dropKeys.forEach { map.remove(it) }
     }
 
     companion object {
+        private const val MAX_SERIALIZED_CHARS = 120_000
+        private const val MAX_RESTORE_LINES = 2_000
         private const val MAX_WORDS = 250
         private const val MAX_BIGRAM_LEADS = 80
         private const val MAX_NEXT_PER_WORD = 5

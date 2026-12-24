@@ -66,6 +66,15 @@ object ImePrefs {
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    private fun JSONObject.strictString(key: String, fallback: String): String =
+        (opt(key) as? String) ?: fallback
+
+    private fun JSONObject.strictBoolean(key: String, fallback: Boolean): Boolean =
+        (opt(key) as? Boolean) ?: fallback
+
+    private fun JSONObject.strictNumber(key: String, fallback: Double): Double =
+        (opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: fallback
+
     fun load(context: Context): ImeSettings {
         val raw = try {
             prefs(context).getString(KEY, null)
@@ -76,39 +85,39 @@ object ImePrefs {
         return try {
             val json = JSONObject(raw)
             ImeSettings(
-                language = json.optString("language", "en"),
-                bnInputMode = json.optString("bnInputMode", "phonetic")
+                language = json.strictString("language", "en").takeIf { it in setOf("en", "bn", "hi") } ?: "en",
+                bnInputMode = json.strictString("bnInputMode", "phonetic")
                     .takeIf { it == "phonetic" || it == "native" } ?: "phonetic",
-                hiInputMode = json.optString("hiInputMode", "phonetic")
+                hiInputMode = json.strictString("hiInputMode", "phonetic")
                     .takeIf { it == "phonetic" || it == "native" } ?: "phonetic",
-                oneHandedMode = json.optString("oneHandedMode", "OFF"),
-                keyPreview = json.optBoolean("keyPreview", true),
-                autoCap = json.optBoolean("autoCap", true),
-                doubleSpacePeriod = json.optBoolean("doubleSpacePeriod", true),
-                glideTyping = json.optBoolean("glideTyping", true),
-                amoledDark = json.optBoolean("amoledDark", false),
-                keyBorders = json.optBoolean("keyBorders", false),
-                themePreset = json.optString("themePreset", "default")
+                oneHandedMode = json.strictString("oneHandedMode", "OFF").takeIf { it in setOf("OFF", "LEFT", "RIGHT") } ?: "OFF",
+                keyPreview = json.strictBoolean("keyPreview", true),
+                autoCap = json.strictBoolean("autoCap", true),
+                doubleSpacePeriod = json.strictBoolean("doubleSpacePeriod", true),
+                glideTyping = json.strictBoolean("glideTyping", true),
+                amoledDark = json.strictBoolean("amoledDark", false),
+                keyBorders = json.strictBoolean("keyBorders", false),
+                themePreset = json.strictString("themePreset", "default")
                     .takeIf { it in setOf("default", "amoled", "ocean", "forest", "sunset") } ?: "default",
-                hapticStrengthMs = json.optInt("hapticStrengthMs", 18).coerceIn(10, 40),
-                clipboardExpiryHours = json.optInt("clipboardExpiryHours", 0).takeIf { it in setOf(0, 1, 24) } ?: 0,
-                resetHabitsAtMs = json.optLong("resetHabitsAtMs", 0L),
-                themeMode = json.optString("themeMode", "system"),
-                accentColor = json.optLong("accentColorValue", 0xFF8B5CF6L),
-                heightFactor = json.optDouble("keyboardHeightFactor", 1.0).toFloat(),
-                haptics = json.optBoolean("haptics", true),
-                sound = json.optBoolean("sound", false),
-                numberRow = json.optBoolean("numberRow", true),
-                suggestions = json.optBoolean("suggestions", true),
-                autocorrect = json.optBoolean("autocorrect", true),
-                clipboardEnabled = json.optBoolean("clipboardHistoryEnabled", true),
-                hubUrl = json.optString("hubUrl", ""),
-                appId = json.optString("appId", ""),
-                appToken = json.optString("appToken", ""),
-                model = json.optString("model", "auto").ifBlank { "auto" },
-                provider = json.optString("provider", ""),
-                tier = json.optString("tier", "fast").ifBlank { "fast" },
-                aiUsageCount = json.optInt("aiUsageCount", 0),
+                hapticStrengthMs = json.strictNumber("hapticStrengthMs", 18.0).toInt().coerceIn(10, 40),
+                clipboardExpiryHours = json.strictNumber("clipboardExpiryHours", 0.0).toInt().takeIf { it in setOf(0, 1, 24) } ?: 0,
+                resetHabitsAtMs = json.strictNumber("resetHabitsAtMs", 0.0).toLong().coerceAtLeast(0L),
+                themeMode = json.strictString("themeMode", "system"),
+                accentColor = json.strictNumber("accentColorValue", 0xFF8B5CF6L.toDouble()).toLong(),
+                heightFactor = json.strictNumber("keyboardHeightFactor", 1.0).toFloat().coerceIn(0.85f, 1.35f),
+                haptics = json.strictBoolean("haptics", true),
+                sound = json.strictBoolean("sound", false),
+                numberRow = json.strictBoolean("numberRow", true),
+                suggestions = json.strictBoolean("suggestions", true),
+                autocorrect = json.strictBoolean("autocorrect", true),
+                clipboardEnabled = json.strictBoolean("clipboardHistoryEnabled", true),
+                hubUrl = json.strictString("hubUrl", ""),
+                appId = json.strictString("appId", ""),
+                appToken = json.strictString("appToken", ""),
+                model = json.strictString("model", "auto").ifBlank { "auto" },
+                provider = json.strictString("provider", ""),
+                tier = json.strictString("tier", "fast").ifBlank { "fast" },
+                aiUsageCount = json.strictNumber("aiUsageCount", 0.0).toInt().coerceAtLeast(0),
             )
         } catch (_: Exception) {
             ImeSettings()
@@ -154,11 +163,14 @@ object ImePrefs {
         return try {
             val obj = JSONObject(raw)
             val keys = obj.keys()
+            val now = System.currentTimeMillis()
             while (keys.hasNext()) {
                 val k = keys.next()
-                out[k] = obj.optLong(k, 0L)
+                val ts = (obj.opt(k) as? Number)?.toLong() ?: continue
+                if (k.isNotBlank() && k.length <= 500 && ts in (now - 30L * 24 * 60 * 60 * 1000)..now) out[k] = ts
             }
-            out
+            LinkedHashMap(out.entries.sortedByDescending { it.value }
+                .take(MAX_CLIPBOARD_ITEMS * 2).associate { it.key to it.value })
         } catch (_: Exception) {
             out
         }
@@ -166,12 +178,13 @@ object ImePrefs {
 
     fun recordClipTimestamp(context: Context, text: String, nowMs: Long = System.currentTimeMillis()) {
         val map = loadClipTimestamps(context)
+        if (text.isBlank() || text.length > 500 || nowMs <= 0L) return
         map[text] = nowMs
         // Keep bounded so prefs never bloat.
         val trimmed = map.entries.sortedByDescending { it.value }.take(MAX_CLIPBOARD_ITEMS * 2)
         val obj = JSONObject()
         trimmed.forEach { obj.put(it.key, it.value) }
-        prefs(context).edit().putString(CLIP_TS_KEY, obj.toString()).apply()
+        try { prefs(context).edit().putString(CLIP_TS_KEY, obj.toString()).apply() } catch (_: Exception) {}
     }
 
     fun loadLastHabitResetMs(context: Context): Long = try {
@@ -210,7 +223,7 @@ object ImePrefs {
     }
 
     fun savePinnedClips(context: Context, items: List<String>) {
-        val trimmed = items.filter { it.isNotBlank() }.distinct().take(MAX_CLIPBOARD_ITEMS)
+        val trimmed = items.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_CLIPBOARD_ITEMS)
         updateJson(context) { json ->
             val arr = JSONArray()
             trimmed.forEach { arr.put(it) }
@@ -228,8 +241,8 @@ object ImePrefs {
         return try {
             val arr = JSONObject(raw).optJSONArray(PINNED_CLIPS_JSON_KEY) ?: return out
             for (i in 0 until arr.length()) {
-                val item = arr.optString(i, "")
-                if (item.isNotBlank() && item !in out) out.add(item)
+                val item = (arr.opt(i) as? String)?.trim().orEmpty()
+                if (item.isNotBlank() && item !in out && out.size < MAX_CLIPBOARD_ITEMS) out.add(item)
             }
             out
         } catch (_: Exception) {
@@ -305,7 +318,7 @@ object ImePrefs {
     }
 
     fun saveHeightFactor(context: Context, factor: Float) {
-        updateJson(context) { it.put("keyboardHeightFactor", factor.toDouble()) }
+        updateJson(context) { it.put("keyboardHeightFactor", if (factor.isFinite()) factor.coerceIn(0.85f, 1.35f).toDouble() else 1.0) }
     }
 
     fun saveNumberRow(context: Context, enabled: Boolean) {
@@ -314,7 +327,7 @@ object ImePrefs {
 
     fun recordAiUsage(context: Context, currentCount: Int, model: String) {
         updateJson(context) {
-            it.put("aiUsageCount", currentCount + 1)
+            it.put("aiUsageCount", if (currentCount >= Int.MAX_VALUE) Int.MAX_VALUE else (currentCount + 1).coerceAtLeast(0))
             if (model.isNotBlank()) it.put("lastAiModel", model)
         }
     }
@@ -337,8 +350,8 @@ object ImePrefs {
                 val arr = JSONObject(raw).optJSONArray(CLIPBOARD_JSON_KEY)
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
-                        val item = arr.optString(i, "")
-                        if (item.isNotBlank() && item !in out) out.add(item)
+                        val item = (arr.opt(i) as? String)?.trim().orEmpty()
+                        if (item.isNotBlank() && item !in out && out.size < MAX_CLIPBOARD_ITEMS) out.add(item)
                     }
                     return out
                 }
@@ -358,7 +371,7 @@ object ImePrefs {
     }
 
     fun saveClipboardHistory(context: Context, items: List<String>) {
-        val trimmed = items.filter { it.isNotBlank() }.distinct().take(MAX_CLIPBOARD_ITEMS)
+        val trimmed = items.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_CLIPBOARD_ITEMS)
         updateJson(context) { json ->
             val arr = JSONArray()
             trimmed.forEach { arr.put(it) }
@@ -427,7 +440,7 @@ object ImePrefs {
                 val arr = JSONObject(raw).optJSONArray(SNIPPETS_JSON_KEY)
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
-                        val item = arr.optString(i, "")
+                        val item = (arr.opt(i) as? String)?.trim().orEmpty()
                         if (item.isNotBlank() && item !in out) out.add(item)
                     }
                 }

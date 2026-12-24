@@ -64,7 +64,8 @@ object TypingExperienceEngine {
         if (punct !in NO_SPACE_BEFORE_PUNCT) return false
         if (textBefore.length < 2 || !textBefore.endsWith(' ')) return false
         val prev = textBefore[textBefore.length - 2]
-        return !prev.isWhitespace() && prev !in NO_SPACE_BEFORE_PUNCT_CHARS && prev != '(' && prev != '['
+        return !prev.isWhitespace() && prev !in NO_SPACE_BEFORE_PUNCT_CHARS && prev != '(' && prev != '[' &&
+            !(punct == "." && prev.isDigit() && textBefore.dropLast(1).takeLastWhile { it.isDigit() }.isNotEmpty())
     }
 
     /**
@@ -81,7 +82,8 @@ object TypingExperienceEngine {
         if (!enabled || elapsedMs !in 1L..420L) return null
         if (textBefore.length < 2 || !textBefore.endsWith(' ')) return null
         val prev = textBefore[textBefore.length - 2]
-        if (prev.isWhitespace() || prev in NO_SPACE_BEFORE_PUNCT_CHARS) return null
+        if (prev.isWhitespace() || prev in NO_SPACE_BEFORE_PUNCT_CHARS ||
+            textBefore.dropLast(1).endsWith("..")) return null
         val isIndicWord = prev.code in 0x0980..0x09FF
         if (!prev.isLetterOrDigit() && !isIndicWord) return null
         return if (languageCode == "bn" || bnNative || languageCode == "hi") "। " else ". "
@@ -157,9 +159,9 @@ object TypingExperienceEngine {
     )
 
     fun matchMacro(word: String, customMacros: List<TextMacro>, includeDefaults: Boolean = true): TextMacro? {
-        if (word.length < 2 || word.length > 16) return null
+        if (word.length !in 2..16 || word != word.trim() || word.any { it.isWhitespace() }) return null
         val key = word.lowercase()
-        customMacros.firstOrNull { it.trigger.lowercase() == key }?.let { return it }
+        customMacros.firstOrNull { it.trigger.isNotBlank() && it.trigger == it.trigger.trim() && it.expansion.isNotBlank() && it.trigger.lowercase() == key }?.let { return it }
         if (includeDefaults) {
             return DEFAULT_MACROS.firstOrNull { it.trigger.lowercase() == key }
         }
@@ -321,7 +323,9 @@ object TypingExperienceEngine {
         languageCode: String,
         extraWords: Collection<String> = emptyList(),
     ): List<String> {
-        if (path.size < 2 || keyCenters.isEmpty()) return emptyList()
+        if (path.size < 2 || keyCenters.isEmpty() ||
+            path.any { !it.first.isFinite() || !it.second.isFinite() } ||
+            keyCenters.values.any { !it.first.isFinite() || !it.second.isFinite() }) return emptyList()
         val start = path.first()
         val end = path.last()
         val startKey = nearestKey(start.first, start.second, keyCenters) ?: return emptyList()
@@ -333,7 +337,7 @@ object TypingExperienceEngine {
             pathLen += hypot(path[i].first - path[i - 1].first, path[i].second - path[i - 1].second)
         }
         val keyWidthApprox = estimateKeySpacing(keyCenters)
-        if (pathLen < keyWidthApprox * 0.7f) return emptyList()
+        if (!pathLen.isFinite() || pathLen < keyWidthApprox * 0.7f) return emptyList()
 
         // Collapse path into ordered touched keys.
         val sequence = mutableListOf<Char>()

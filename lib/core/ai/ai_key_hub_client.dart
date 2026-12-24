@@ -44,8 +44,7 @@ class AiHubException implements Exception {
   }
 
   String get userMessage => switch (code) {
-    'AUTH_MISSING' || 'AUTH_FAILED' || 'invalid_api_key' || 'missing_api_key' =>
-      'AI Hub rejected the App ID / token. Check AI settings.',
+    'AUTH_MISSING' || 'AUTH_FAILED' || 'invalid_api_key' || 'missing_api_key' => 'AI Hub rejected this build\'s credentials. Rebuild with a valid AI_HUB_APP_TOKEN.',
     'APP_DISABLED' ||
     'app_disabled' => 'This Connected App is paused in AI Key Hub.',
     'APP_QUOTA_EXCEEDED' ||

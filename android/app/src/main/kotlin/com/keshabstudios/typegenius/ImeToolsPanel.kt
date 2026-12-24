@@ -56,7 +56,12 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setTextColor(palette.secondaryText)
         setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
-        background = KeyboardTheme.roundedRect(palette.chipBg, dp(10f).toFloat())
+        background = KeyboardTheme.roundedRect(
+            palette.chipBg,
+            dp(10f).toFloat(),
+            palette.dividerColor,
+            max(1, dp(0.75f)),
+        )
     }))
 
     // 1-tap Gboard-style Bangla mode switcher: ABC->বাংলা (Phonetic) <-> কখ (Native)
@@ -69,14 +74,19 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
         text = label
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         typeface = if (active) suggestionPrimaryFont else suggestionSecondaryFont
-        setTextColor(if (active) palette.enterIconColor else palette.mainText)
-        background = KeyboardTheme.statefulRounded(
-            if (active) palette.aiAccent else palette.cardBg,
-            palette.chipPressedBg,
-            dp(18f).toFloat(),
-            if (active) palette.aiAccent else palette.dividerColor,
-            max(1, dp(0.75f)),
+        setTextColor(if (active) palette.aiAccentText else palette.mainText)
+        // Active input mode is a toggle, so it uses the shared activated pill.
+        background = KeyboardTheme.statefulRoundedActivated(
+            normalColor = palette.cardBg,
+            pressedColor = palette.chipPressedBg,
+            activatedColor = palette.aiTintBg,
+            radiusPx = dp(18f).toFloat(),
+            strokeColor = if (active) palette.aiAccentText else palette.dividerColor,
+            strokeWidthPx = max(1, dp(0.75f)),
         )
+        isActivated = active
+        minHeight = dp(40f)
+        gravity = Gravity.CENTER
         setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -133,7 +143,7 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                     TextView(this).apply {
                         text = "↩ $r"
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTextColor(palette.aiAccent)
+                        setTextColor(palette.aiAccentText)
                         maxLines = 1
                         background = KeyboardTheme.statefulRounded(
                             palette.aiTintBg,
@@ -172,8 +182,14 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                 text = "Snippets +"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = suggestionPrimaryFont
-                setTextColor(palette.aiAccent)
-                background = KeyboardTheme.roundedRect(palette.aiTintBg, dp(18f).toFloat())
+                setTextColor(palette.aiAccentText)
+                background = KeyboardTheme.statefulRounded(
+                    palette.aiTintBg,
+                    palette.aiTintPressedBg,
+                    dp(18f).toFloat(),
+                )
+                minHeight = dp(40f)
+                gravity = Gravity.CENTER
                 setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -232,19 +248,30 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
     }
     val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-    data class ToolTile(val label: String, val sub: String, val icon: Drawable, val tinted: Boolean = false, val run: () -> Unit)
+    /**
+     * One tool tile. [tinted] marks AI features; [active] marks a toggle that is
+     * currently ON so it can be drawn with the shared activated-pill token.
+     */
+    data class ToolTile(
+        val label: String,
+        val sub: String,
+        val icon: Drawable,
+        val tinted: Boolean = false,
+        val active: Boolean = false,
+        val run: () -> Unit,
+    )
 
     val currentPreset = HeightPreset.fromFactor(cfg.heightFactor)
     val tiles = listOf(
         ToolTile("Voice", "Dictate", KeyboardIcons.mic(palette.mainText)) { startVoice() },
-        ToolTile("AI Magic", "Write", KeyboardIcons.aiSparkle(palette.aiAccent), tinted = true) { openAiPanel() },
+        ToolTile("AI Magic", "Write", KeyboardIcons.aiSparkle(palette.aiAccentText), tinted = true) { openAiPanel() },
         ToolTile("Clipboard", "History", KeyboardIcons.clipboard(palette.mainText)) { openClipboardPanel() },
         ToolTile("Emoji", "Picker", KeyboardIcons.emoji(palette.mainText)) { openEmojiPanel() },
         ToolTile("Language", languageShortCode(languageCode), KeyboardIcons.globe(palette.mainText)) {
             cycleLanguage()
             openMorePanel(animate = false)
         },
-        ToolTile("Numbers", if (cfg.numberRow) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
+        ToolTile("Numbers", if (cfg.numberRow) "On" else "Off", KeyboardIcons.numberHash(palette.mainText), active = cfg.numberRow) {
             val next = !cfg.numberRow
             ImePrefs.saveNumberRow(this, next)
             cfg = cfg.copy(numberRow = next)
@@ -260,7 +287,7 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
         },
         ToolTile("Settings", "App", KeyboardIcons.settings(palette.mainText)) { openMainApp() },
         ToolTile("Text Edit", "Cursor", KeyboardIcons.heightAdjust(palette.mainText)) { openEditPanel() },
-        ToolTile("One-Hand", oneHandedMode.label, KeyboardIcons.heightAdjust(palette.mainText)) {
+        ToolTile("One-Hand", oneHandedMode.label, KeyboardIcons.heightAdjust(palette.mainText), active = oneHandedMode != OneHandedMode.OFF) {
             val next = when (oneHandedMode) {
                 OneHandedMode.OFF -> OneHandedMode.RIGHT
                 OneHandedMode.RIGHT -> OneHandedMode.LEFT
@@ -269,32 +296,32 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
             applyOneHandedMode(next)
             openMorePanel(animate = false)
         },
-        ToolTile("Preview", if (cfg.keyPreview) "On" else "Off", KeyboardIcons.aiSparkle(palette.mainText)) {
+        ToolTile("Preview", if (cfg.keyPreview) "On" else "Off", KeyboardIcons.aiSparkle(palette.mainText), active = cfg.keyPreview) {
             val next = !cfg.keyPreview
             cfg = cfg.copy(keyPreview = next)
             ImePrefs.saveBoolSetting(this, "keyPreview", next)
             openMorePanel(animate = false)
         },
-        ToolTile("Glide", if (cfg.glideTyping) "On" else "Off", KeyboardIcons.aiSparkle(palette.mainText)) {
+        ToolTile("Glide", if (cfg.glideTyping) "On" else "Off", KeyboardIcons.aiSparkle(palette.mainText), active = cfg.glideTyping) {
             val next = !cfg.glideTyping
             cfg = cfg.copy(glideTyping = next)
             ImePrefs.saveBoolSetting(this, "glideTyping", next)
             openMorePanel(animate = false)
         },
-        ToolTile("Auto-Cap", if (cfg.autoCap) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
+        ToolTile("Auto-Cap", if (cfg.autoCap) "On" else "Off", KeyboardIcons.numberHash(palette.mainText), active = cfg.autoCap) {
             val next = !cfg.autoCap
             cfg = cfg.copy(autoCap = next)
             ImePrefs.saveBoolSetting(this, "autoCap", next)
             openMorePanel(animate = false)
         },
-        ToolTile("2×Space", if (cfg.doubleSpacePeriod) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
+        ToolTile("2×Space", if (cfg.doubleSpacePeriod) "On" else "Off", KeyboardIcons.numberHash(palette.mainText), active = cfg.doubleSpacePeriod) {
             val next = !cfg.doubleSpacePeriod
             cfg = cfg.copy(doubleSpacePeriod = next)
             ImePrefs.saveBoolSetting(this, "doubleSpacePeriod", next)
             openMorePanel(animate = false)
         },
         ToolTile("Snippets", "Macros", KeyboardIcons.clipboard(palette.mainText)) { openSnippetsPanel() },
-        ToolTile("Incognito", if (incognitoMode) "On" else "Off", KeyboardIcons.settings(palette.mainText), tinted = incognitoMode) {
+        ToolTile("Incognito", if (incognitoMode) "On" else "Off", KeyboardIcons.settings(if (incognitoMode) palette.aiAccentText else palette.mainText), tinted = incognitoMode, active = incognitoMode) {
             incognitoMode = !incognitoMode
             if (incognitoMode) {
                 pendingOtp = null
@@ -312,7 +339,7 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
             refreshThemeAndGeometry(force = true)
             openMorePanel(animate = false)
         },
-        ToolTile("Borders", if (cfg.keyBorders) "On" else "Off", KeyboardIcons.numberHash(palette.mainText)) {
+        ToolTile("Borders", if (cfg.keyBorders) "On" else "Off", KeyboardIcons.numberHash(palette.mainText), active = cfg.keyBorders) {
             val next = !cfg.keyBorders
             cfg = cfg.copy(keyBorders = next)
             ImePrefs.saveBoolSetting(this, "keyBorders", next)
@@ -329,7 +356,7 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
             ImePrefs.saveIntSetting(this, "hapticStrengthMs", next)
             openMorePanel(animate = false)
         },
-        ToolTile("AI Reply", "Smart", KeyboardIcons.aiSparkle(palette.aiAccent), tinted = true) { openAiPanel() },
+        ToolTile("AI Reply", "Smart", KeyboardIcons.aiSparkle(palette.aiAccentText), tinted = true) { openAiPanel() },
     )
 
     val cols = 4
@@ -349,11 +376,25 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    background = KeyboardTheme.statefulRounded(
-                        palette.cardBg,
-                        palette.chipPressedBg,
-                        dp(18f).toFloat(),
-                    )
+                    background = if (tile.active) {
+                        KeyboardTheme.statefulRoundedActivated(
+                            normalColor = palette.aiTintBg,
+                            pressedColor = palette.aiTintPressedBg,
+                            activatedColor = palette.aiTintBg,
+                            radiusPx = dp(18f).toFloat(),
+                            strokeColor = palette.aiAccentText,
+                            strokeWidthPx = max(1, dp(0.75f)),
+                        )
+                    } else {
+                        KeyboardTheme.statefulRounded(
+                            palette.cardBg,
+                            palette.chipPressedBg,
+                            dp(18f).toFloat(),
+                            palette.dividerColor,
+                            max(1, dp(0.75f)),
+                        )
+                    }
+                    isActivated = tile.active
                     setPadding(dp(6f), dp(10f), dp(6f), dp(10f))
                     layoutParams = LinearLayout.LayoutParams(0, dp(76f), 1f).apply {
                         marginStart = if (i == 0) 0 else dp(4f)
@@ -366,7 +407,10 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                 }
                 val iconWrap = FrameLayout(this).apply {
                     background = KeyboardTheme.roundedRect(
-                        if (tile.tinted) palette.aiTintBg else palette.specialKeyBg,
+                        when {
+                            tile.tinted || tile.active -> palette.aiTintBg
+                            else -> palette.specialKeyBg
+                        },
                         dp(16f).toFloat(),
                     )
                     layoutParams = LinearLayout.LayoutParams(dp(32f), dp(32f)).apply {
@@ -385,7 +429,7 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                         text = tile.label
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                        setTextColor(palette.mainText)
+                        setTextColor(if (tile.active) palette.aiAccentText else palette.mainText)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                     },
@@ -394,7 +438,9 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                     TextView(this).apply {
                         text = tile.sub
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                        setTextColor(palette.secondaryText)
+                        setTextColor(
+                            if (tile.active) palette.aiAccentText else palette.secondaryText,
+                        )
                         maxLines = 1
                     },
                 )

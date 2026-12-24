@@ -94,11 +94,18 @@ internal fun TypeGeniusIME.buildEmojiPanel(): View {
             TextView(this).apply {
                 text = if (q.isEmpty()) "All" else "🔍 $lbl"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(if (active) palette.enterIconColor else palette.secondaryText)
-                background = KeyboardTheme.roundedRect(
-                    if (active) palette.aiAccent else palette.cardBg,
-                    dp(11f).toFloat(),
+                setTextColor(if (active) palette.aiAccentText else palette.secondaryText)
+                // Activated state uses the shared token so the selected search
+                // chip reads identically in all six presets.
+                background = KeyboardTheme.statefulRoundedActivated(
+                    normalColor = palette.cardBg,
+                    pressedColor = palette.chipPressedBg,
+                    activatedColor = palette.aiTintBg,
+                    radiusPx = dp(11f).toFloat(),
+                    strokeColor = if (active) palette.aiAccentText else 0,
+                    strokeWidthPx = if (active) max(1, dp(0.75f)) else 0,
                 )
+                isActivated = active
                 setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -126,11 +133,18 @@ internal fun TypeGeniusIME.buildEmojiPanel(): View {
             text = tab.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(if (active) palette.enterIconColor else palette.secondaryText)
-            background = KeyboardTheme.roundedRect(
-                if (active) palette.aiAccent else palette.chipBg,
-                dp(14f).toFloat(),
+            setTextColor(if (active) palette.aiAccentText else palette.secondaryText)
+            // Active category tab: shared activated-pill token, readable in
+            // light, dark, AMOLED and every colour preset.
+            background = KeyboardTheme.statefulRoundedActivated(
+                normalColor = palette.chipBg,
+                pressedColor = palette.chipPressedBg,
+                activatedColor = palette.aiTintBg,
+                radiusPx = dp(14f).toFloat(),
+                strokeColor = if (active) palette.aiAccentText else palette.dividerColor,
+                strokeWidthPx = max(1, dp(0.75f)),
             )
+            isActivated = active
             setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,

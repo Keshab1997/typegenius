@@ -47,6 +47,18 @@ internal fun TypeGeniusIME.openEditPanel(animate: Boolean = true) {
 }
 
 
+/** Firmer haptic for actions that remove text from the field (Cut). */
+private fun TypeGeniusIME.strongFeedback(view: View) {
+    ImeFeedback.special(
+        context = this,
+        view = view,
+        haptics = cfg.haptics,
+        strengthMs = cfg.hapticStrengthMs,
+        sound = cfg.sound,
+    )
+}
+
+
 internal fun TypeGeniusIME.buildEditPanel(): View {
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -60,12 +72,20 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
         text = if (editSelectMode) "Select: ON" else "Select: OFF"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         typeface = suggestionPrimaryFont
-        setTextColor(if (editSelectMode) palette.enterIconColor else palette.secondaryText)
-        background = KeyboardTheme.roundedRect(
-            if (editSelectMode) palette.aiAccent else palette.chipBg,
-            dp(10f).toFloat(),
+        setTextColor(if (editSelectMode) palette.aiAccentText else palette.secondaryText)
+        // Selection mode is a real toggle, so it uses the shared activated pill.
+        background = KeyboardTheme.statefulRoundedActivated(
+            normalColor = palette.chipBg,
+            pressedColor = palette.chipPressedBg,
+            activatedColor = palette.aiTintBg,
+            radiusPx = dp(12f).toFloat(),
+            strokeColor = if (editSelectMode) palette.aiAccentText else palette.dividerColor,
+            strokeWidthPx = max(1, dp(0.75f)),
         )
-        setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
+        isActivated = editSelectMode
+        minHeight = dp(44f)
+        gravity = Gravity.CENTER
+        setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         setOnClickListener {
             feedback(it)
             editSelectMode = !editSelectMode
@@ -87,17 +107,35 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
     }
 
-    fun editBtn(label: String, accent: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
+    /**
+     * One edit action. [accent] marks cursor movement (the panel's primary job);
+     * [destructive] marks actions that remove text from the field, which get the
+     * subtle danger affordance shared with Delete elsewhere.
+     */
+    fun editBtn(label: String, accent: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
         text = label
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         typeface = suggestionPrimaryFont
         gravity = Gravity.CENTER
-        setTextColor(if (accent) palette.aiAccent else palette.mainText)
+        setTextColor(
+            when {
+                destructive -> KeyboardTheme.dangerColor(palette)
+                accent -> palette.aiAccentText
+                else -> palette.mainText
+            },
+        )
         background = KeyboardTheme.statefulRounded(
-            if (accent) palette.aiTintBg else palette.cardBg,
+            when {
+                destructive -> KeyboardTheme.statusTint(palette, KeyboardTheme.STATUS_DANGER)
+                accent -> palette.aiTintBg
+                else -> palette.cardBg
+            },
             palette.chipPressedBg,
             dp(18f).toFloat(),
-            palette.dividerColor,
+            when {
+                destructive -> KeyboardTheme.dangerColor(palette)
+                else -> palette.dividerColor
+            },
             max(1, dp(0.75f)),
         )
         layoutParams = LinearLayout.LayoutParams(0, dp(48f), 1f).apply {
@@ -105,7 +143,8 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
             marginEnd = dp(3f)
         }
         setOnClickListener {
-            feedback(it)
+            // Cut removes text from the field, so it gets the firmer tap.
+            if (destructive) strongFeedback(it) else feedback(it)
             onClick()
         }
     }
@@ -153,7 +192,7 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
     rowAct.addView(editBtn("Copy") {
         currentInputConnection?.performContextMenuAction(android.R.id.copy)
     })
-    rowAct.addView(editBtn("Cut") {
+    rowAct.addView(editBtn("Cut", destructive = true) {
         currentInputConnection?.performContextMenuAction(android.R.id.cut)
     })
     rowAct.addView(editBtn("Paste") {

@@ -84,6 +84,18 @@ internal fun TypeGeniusIME.openClipboardPanel(animate: Boolean = true) {
 }
 
 
+/** Firmer haptic for destructive clipboard actions (clear all / delete clip). */
+private fun strongFeedback(ime: TypeGeniusIME, view: View?) {
+    ImeFeedback.special(
+        context = ime,
+        view = view,
+        haptics = ime.cfg.haptics,
+        strengthMs = ime.cfg.hapticStrengthMs,
+        sound = ime.cfg.sound,
+    )
+}
+
+
 internal fun TypeGeniusIME.buildClipboardPanel(): View {
     val ime = this
     val root = LinearLayout(this).apply {
@@ -129,12 +141,18 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
     val rawMerged = (pinnedClips + prunedHistory.filterNot { it in pinnedClips }).distinct()
     val mergedClips = SmartUtilitiesEngine.filterClipsByTag(rawMerged, activeClipTag)
     val clearBtn = if (!isPrivate() && cfg.clipboardEnabled && prunedHistory.isNotEmpty()) {
+        // Destructive affordance: the trash glyph carries the readable danger
+        // token and a subtle tinted pill, so "clear history" never looks neutral.
         iconButton(
-            icon = KeyboardIcons.trash(palette.secondaryText),
+            icon = KeyboardIcons.trash(KeyboardTheme.dangerColor(palette)),
             desc = "Clear unpinned clipboard history",
             sizeDp = 44f,
             iconSizePx = dp(18f),
+            tintedPill = true,
         ) {
+            // iconButton's callback carries no view; the vibrator path does not
+            // need one (it is only used as the performHapticFeedback fallback).
+            strongFeedback(ime, null)
             ImePrefs.saveClipboardHistory(ime, emptyList())
             openClipboardPanel(animate = false)
         }
@@ -156,11 +174,17 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                     text = tag.label
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(if (active) palette.enterIconColor else palette.secondaryText)
-                    background = KeyboardTheme.roundedRect(
-                        if (active) palette.aiAccent else palette.cardBg,
-                        dp(11f).toFloat(),
+                    setTextColor(if (active) palette.aiAccentText else palette.secondaryText)
+                    // Selected filter tag uses the shared activated pill token.
+                    background = KeyboardTheme.statefulRoundedActivated(
+                        normalColor = palette.cardBg,
+                        pressedColor = palette.chipPressedBg,
+                        activatedColor = palette.aiTintBg,
+                        radiusPx = dp(11f).toFloat(),
+                        strokeColor = if (active) palette.aiAccentText else palette.dividerColor,
+                        strokeWidthPx = max(1, dp(0.75f)),
                     )
+                    isActivated = active
                     setPadding(dp(9f), dp(3f), dp(9f), dp(3f))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -204,7 +228,12 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                         text = group
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(palette.secondaryText)
+                        // Section headers need real contrast, not the dimmest
+                        // token; PINNED additionally carries the readable accent.
+                        setTextColor(
+                            if (group == "PINNED") palette.aiAccentText else palette.mainText,
+                        )
+                        letterSpacing = 0.06f
                         setPadding(dp(4f), dp(9f), 0, dp(6f))
                     })
                     previousGroup = group
@@ -217,7 +246,7 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                         palette.cardBg,
                         palette.chipPressedBg,
                         dp(10f).toFloat(),
-                        if (isPinned) palette.aiAccent else palette.dividerColor,
+                        if (isPinned) palette.aiAccentText else palette.dividerColor,
                         max(1, dp(0.75f)),
                     )
                     setPadding(dp(12f), dp(8f), dp(4f), dp(8f))
@@ -236,7 +265,7 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                     TextView(this).apply {
                         text = if (isPinned) "★" else "☆"
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                        setTextColor(if (isPinned) palette.aiAccent else palette.secondaryText)
+                        setTextColor(if (isPinned) palette.aiAccentText else palette.secondaryText)
                         gravity = Gravity.CENTER
                         contentDescription = if (isPinned) "Unpin clip" else "Pin clip"
                         layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { marginEnd = dp(4f) }
@@ -263,11 +292,13 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                     TextView(this).apply {
                         text = "×"
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                        setTextColor(palette.secondaryText)
+                        // Destructive: readable danger token on a subtle tinted
+                        // state so it is clearly the "remove" affordance.
+                        setTextColor(KeyboardTheme.dangerColor(palette))
                         gravity = Gravity.CENTER
                         contentDescription = "Delete clip"
                         background = KeyboardTheme.statefulRounded(
-                            Color.TRANSPARENT,
+                            KeyboardTheme.statusTint(palette, KeyboardTheme.STATUS_DANGER),
                             palette.iconRippleBg,
                             dp(16f).toFloat(),
                         )
@@ -275,7 +306,7 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                             marginStart = dp(4f)
                         }
                         setOnClickListener {
-                            feedback(it)
+                            strongFeedback(ime, it)
                             val updated = history.filterNot { entry -> entry == item }
                             ImePrefs.saveClipboardHistory(ime, updated)
                             openClipboardPanel(animate = false)
@@ -289,6 +320,7 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
     list.addView(TextView(this).apply {
         text = "Private on your device · Pinned clips stay until removed · Recent clips follow your expiry setting"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        // Privacy caption is a trust signal: keep it clearly readable.
         setTextColor(palette.secondaryText)
         setPadding(dp(4f), dp(10f), dp(4f), dp(8f))
     })

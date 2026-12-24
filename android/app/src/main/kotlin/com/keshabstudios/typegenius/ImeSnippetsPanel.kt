@@ -42,6 +42,18 @@ import kotlin.math.roundToInt
 
 /** Extracted from TypeGeniusIME.kt for easier maintenance. */
 
+/** Firmer haptic for destructive actions (reset habits / delete snippet / delete macro). */
+private fun TypeGeniusIME.strongFeedback(view: View) {
+    ImeFeedback.special(
+        context = this,
+        view = view,
+        haptics = cfg.haptics,
+        strengthMs = cfg.hapticStrengthMs,
+        sound = cfg.sound,
+    )
+}
+
+
 internal fun TypeGeniusIME.openSnippetsPanel(animate: Boolean = true) {
     showPanel(buildSnippetsPanel(), PanelKind.SNIPPETS, animate = animate)
 }
@@ -60,11 +72,18 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
     val resetBtn = TextView(this).apply {
         text = "Reset habits"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        setTextColor(palette.secondaryText)
-        background = KeyboardTheme.statefulRounded(palette.chipBg, palette.chipPressedBg, dp(16f).toFloat())
-        setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+        // Wipes on-device learning, so it carries the subtle danger token.
+        setTextColor(KeyboardTheme.dangerColor(palette))
+        background = KeyboardTheme.statefulRounded(
+            KeyboardTheme.statusTint(palette, KeyboardTheme.STATUS_DANGER),
+            palette.chipPressedBg,
+            dp(16f).toFloat(),
+        )
+        minHeight = dp(40f)
+        gravity = Gravity.CENTER
+        setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
         setOnClickListener {
-            feedback(it)
+            strongFeedback(it)
             habits.reset()
             habitsDirty = false
             cachedRecentWords.clear()
@@ -98,7 +117,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
         text = "+ Pin latest copied text as snippet"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         typeface = suggestionPrimaryFont
-        setTextColor(palette.aiAccent)
+        setTextColor(palette.aiAccentText)
         gravity = Gravity.CENTER
         background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(16f).toFloat())
         setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
@@ -184,13 +203,17 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
                 TextView(this).apply {
                     text = "×"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                    setTextColor(palette.secondaryText)
+                    setTextColor(KeyboardTheme.dangerColor(palette))
                     gravity = Gravity.CENTER
                     contentDescription = "Delete snippet"
-                    background = KeyboardTheme.statefulRounded(Color.TRANSPARENT, palette.iconRippleBg, dp(16f).toFloat())
+                    background = KeyboardTheme.statefulRounded(
+                        KeyboardTheme.statusTint(palette, KeyboardTheme.STATUS_DANGER),
+                        palette.iconRippleBg,
+                        dp(16f).toFloat(),
+                    )
                     layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f))
                     setOnClickListener {
-                        feedback(it)
+                        strongFeedback(it)
                         val updated = pinned.filterNot { entry -> entry == item }
                         ImePrefs.saveSnippets(ime, updated)
                         openSnippetsPanel(animate = false)
@@ -220,7 +243,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
         text = "+ Save last typed word as macro for clipboard"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         typeface = suggestionPrimaryFont
-        setTextColor(palette.aiAccent)
+        setTextColor(palette.aiAccentText)
         gravity = Gravity.CENTER
         background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(16f).toFloat())
         setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
@@ -291,12 +314,17 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
                 TextView(this).apply {
                     text = "×"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                    setTextColor(palette.secondaryText)
+                    setTextColor(KeyboardTheme.dangerColor(palette))
                     gravity = Gravity.CENTER
                     contentDescription = "Delete macro"
+                    background = KeyboardTheme.statefulRounded(
+                        KeyboardTheme.statusTint(palette, KeyboardTheme.STATUS_DANGER),
+                        palette.iconRippleBg,
+                        dp(16f).toFloat(),
+                    )
                     layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f))
                     setOnClickListener {
-                        feedback(it)
+                        strongFeedback(it)
                         customMacros.remove(macro)
                         ImePrefs.saveMacros(ime, TypingExperienceEngine.serializeMacros(customMacros))
                         openSnippetsPanel(animate = false)

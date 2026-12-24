@@ -255,6 +255,82 @@ object VoiceDictation {
     }
 }
 
+/** Offline word list in most-frequent-first order with fast prefix and typo lookup. */
+class FrequencyDictionary(words: List<String>) {
+    private val byRank: List<String> = words.filter { it.isNotBlank() }.distinct()
+    private val sorted: List<String> = byRank.sorted()
+    private val rank: Map<String, Int> = HashMap<String, Int>(byRank.size * 2).also { map ->
+        byRank.forEachIndexed { index, word -> map[word] = index }
+    }
+
+    val size: Int get() = byRank.size
+
+    fun contains(word: String): Boolean = word in rank || word.lowercase() in rank
+
+    /** Most frequent words that start with [prefix] (excluding the prefix itself). */
+    fun complete(prefix: String, limit: Int = 3): List<String> {
+        val key = prefix.lowercase()
+        if (key.isEmpty() || limit <= 0) return emptyList()
+        var index = sorted.binarySearch(key).let { if (it >= 0) it + 1 else -it - 1 }
+        val best = ArrayList<String>(limit + 1)
+        while (index < sorted.size && sorted[index].startsWith(key)) {
+            keepBest(best, sorted[index], limit)
+            index++
+        }
+        return best.map { matchCase(prefix, it) }
+    }
+
+    /** Frequent words one edit away from an unknown [word] (suggested, never auto-applied). */
+    fun corrections(word: String, limit: Int = 2): List<String> {
+        val key = word.lowercase()
+        if (key.length < 3 || contains(key)) return emptyList()
+        val out = ArrayList<String>(limit)
+        for (candidate in byRank) {
+            if (isOneEdit(key, candidate)) out.add(matchCase(word, candidate))
+            if (out.size >= limit) break
+        }
+        return out
+    }
+
+    private fun keepBest(best: MutableList<String>, word: String, limit: Int) {
+        val r = rank.getValue(word)
+        var at = best.indexOfFirst { rank.getValue(it) > r }
+        if (at < 0) at = best.size
+        if (at < limit) {
+            best.add(at, word)
+            if (best.size > limit) best.removeAt(best.lastIndex)
+        }
+    }
+
+    /** True for one insertion, deletion, substitution or adjacent swap. */
+    private fun isOneEdit(a: String, b: String): Boolean {
+        val diff = a.length - b.length
+        if (diff > 1 || diff < -1 || a == b) return false
+        var i = 0
+        while (i < a.length && i < b.length && a[i] == b[i]) i++
+        return when (diff) {
+            1 -> a.regionMatches(i + 1, b, i, b.length - i)
+            -1 -> a.regionMatches(i, b, i + 1, a.length - i)
+            else -> a.regionMatches(i + 1, b, i + 1, a.length - i - 1) ||
+                (i + 1 < a.length && a[i] == b[i + 1] && a[i + 1] == b[i] &&
+                    a.regionMatches(i + 2, b, i + 2, a.length - i - 2))
+        }
+    }
+
+    private fun matchCase(typed: String, word: String): String =
+        if (typed.isNotEmpty() && typed[0].isUpperCase()) word.replaceFirstChar { it.uppercaseChar() } else word
+}
+
+/** Newest-first recent list stored as one string, so order survives restarts. */
+object RecentList {
+    fun push(current: List<String>, item: String, max: Int): List<String> =
+        (listOf(item) + current).distinct().take(max)
+
+    fun serialize(items: List<String>): String = items.joinToString("\n")
+
+    fun parse(raw: String): List<String> = raw.split('\n').filter { it.isNotBlank() }
+}
+
 /** Expanded multi-language emoji catalog with EN / BN / HI keyword search. */
 object EmojiCatalog {
     data class Entry(val emoji: String, val keywords: String)

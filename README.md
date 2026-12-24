@@ -196,3 +196,8 @@ Actions — add them there, never in git):
   `docs/PLAY_SERVICE_ACCOUNT_SETUP.md`, plus `distribution/whatsnew/` notes.
 - Web preview one-time setup: Settings → Pages → Deploy from a branch →
   `gh-pages` (root); the first run creates that branch.
+
+## Word lists
+
+Offline suggestions use lists derived from [FrequencyWords](https://github.com/hermitdave/FrequencyWords)
+by Hermit Dave (OpenSubtitles 2018), licensed CC BY-SA 4.0. See `android/app/src/main/assets/dict/LICENSE.txt`.

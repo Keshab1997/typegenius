@@ -1,0 +1,3 @@
+Word lists derived from FrequencyWords by Hermit Dave (https://github.com/hermitdave/FrequencyWords), built from OpenSubtitles 2018.
+Changes: filtered by script, blocked words removed, truncated, counts dropped.
+Licence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).

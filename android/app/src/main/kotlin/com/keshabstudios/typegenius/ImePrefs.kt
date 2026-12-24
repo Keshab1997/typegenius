@@ -49,6 +49,7 @@ object ImePrefs {
     private const val CLIPBOARD_JSON_KEY = "clipboardHistory"
     private const val LEGACY_CLIPBOARD_KEY = "flutter.clipboardHistory"
     private const val RECENT_WORDS_KEY = "typegenius_recent_words"
+    private const val ORDERED_SUFFIX = "_ordered"
     private const val RECENT_EMOJI_KEY = "typegenius_recent_emojis"
     private const val HABITS_KEY = "typegenius_habits_v1"
     private const val MACROS_KEY = "typegenius_macros_v1"
@@ -365,33 +366,38 @@ object ImePrefs {
         }
     }
 
-    fun recentWords(context: Context): List<String> {
-        val set = try {
-            prefs(context).getStringSet(RECENT_WORDS_KEY, emptySet()) ?: emptySet()
-        } catch (_: ClassCastException) {
-            emptySet()
-        }
-        return set.toList()
-    }
+    fun recentWords(context: Context): List<String> =
+        readRecent(context, RECENT_WORDS_KEY)
 
     fun addRecentWord(context: Context, word: String) {
         if (word.isBlank()) return
-        val merged = (listOf(word) + recentWords(context)).distinct().take(40)
-        prefs(context).edit().putStringSet(RECENT_WORDS_KEY, merged.toSet()).apply()
+        writeRecent(context, RECENT_WORDS_KEY, RecentList.push(recentWords(context), word, 40))
     }
 
-    fun recentEmojis(context: Context): List<String> {
-        val set = try {
-            prefs(context).getStringSet(RECENT_EMOJI_KEY, emptySet()) ?: emptySet()
-        } catch (_: ClassCastException) {
-            emptySet()
-        }
-        return set.toList()
-    }
+    fun recentEmojis(context: Context): List<String> =
+        readRecent(context, RECENT_EMOJI_KEY)
 
     fun addRecentEmoji(context: Context, emoji: String) {
-        val merged = (listOf(emoji) + recentEmojis(context)).distinct().take(24)
-        prefs(context).edit().putStringSet(RECENT_EMOJI_KEY, merged.toSet()).apply()
+        writeRecent(context, RECENT_EMOJI_KEY, RecentList.push(recentEmojis(context), emoji, 24))
+    }
+
+    /** Ordered storage, falling back to the old unordered StringSet once. */
+    private fun readRecent(context: Context, key: String): List<String> = try {
+        val ordered = prefs(context).getString(key + ORDERED_SUFFIX, null)
+        if (ordered != null) {
+            RecentList.parse(ordered)
+        } else {
+            prefs(context).getStringSet(key, emptySet())?.toList() ?: emptyList()
+        }
+    } catch (_: ClassCastException) {
+        emptyList()
+    }
+
+    private fun writeRecent(context: Context, key: String, items: List<String>) {
+        prefs(context).edit()
+            .putString(key + ORDERED_SUFFIX, RecentList.serialize(items))
+            .remove(key)
+            .apply()
     }
 
     fun loadHabits(context: Context): String = try {
@@ -405,7 +411,8 @@ object ImePrefs {
     }
 
     fun clearHabits(context: Context) {
-        prefs(context).edit().remove(HABITS_KEY).remove(RECENT_WORDS_KEY).apply()
+        prefs(context).edit().remove(HABITS_KEY).remove(RECENT_WORDS_KEY)
+            .remove(RECENT_WORDS_KEY + ORDERED_SUFFIX).apply()
     }
 
     fun loadSnippets(context: Context): MutableList<String> {

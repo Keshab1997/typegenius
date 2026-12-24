@@ -200,6 +200,7 @@ class SmartHabitEngine {
         context: AppContext,
         includeAutocorrect: Boolean,
         recentWords: List<String>,
+        dictionary: FrequencyDictionary? = null,
     ): List<String> {
         val out = mutableListOf<String>()
         fun add(item: String) {
@@ -227,6 +228,7 @@ class SmartHabitEngine {
             language = activeLanguage,
             recentWords = recentWords,
             includeAutocorrect = allowAutocorrect,
+            dictionary = dictionary,
         )
         for (item in base) {
             // Avoid unsolicited emoji suggestions inside Email/Code/URL inputs.

@@ -140,6 +140,15 @@ class AboutSettingsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 const Text('Languages: English · বাংলা · हिन्दी'),
+                const SizedBox(height: 8),
+                Text(
+                  'Offline word lists: FrequencyWords by Hermit Dave '
+                  '(OpenSubtitles 2018), CC BY-SA 4.0.',
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
           ),

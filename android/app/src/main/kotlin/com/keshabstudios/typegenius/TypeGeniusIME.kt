@@ -254,6 +254,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         toolbarExpanded = !cfg.suggestions && !sensitive
         currentWord.clear()
         lastCommittedWord = ""
+        Dictionaries.get(this, languageCode)
         refreshThemeAndGeometry(force = false)
         if (currentKind == PanelKind.KEYBOARD) {
             keyboardPanelView?.let { showPanel(it, PanelKind.KEYBOARD, animate = false) }

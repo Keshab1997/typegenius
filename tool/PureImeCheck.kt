@@ -1,5 +1,7 @@
 import com.keshabstudios.typegenius.VoiceDictation
 import com.keshabstudios.typegenius.EmojiCatalog
+import com.keshabstudios.typegenius.FrequencyDictionary
+import com.keshabstudios.typegenius.RecentList
 import com.keshabstudios.typegenius.SmartUtilitiesEngine
 import com.keshabstudios.typegenius.SuggestionCorpus
 import com.keshabstudios.typegenius.Transliteration
@@ -74,6 +76,17 @@ fun main() {
     check(VoiceDictation.onError(7, true, 2, 0) == VoiceDictation.Action.PAUSE, "long silence pauses")
     check(VoiceDictation.onError(12, true, 0, 0) == VoiceDictation.Action.NEXT_ENGINE, "language falls back")
     check(VoiceDictation.onError(2, false, 0, 0) == VoiceDictation.Action.FAIL, "network fails")
+
+    // 9. Offline dictionary and ordered recents
+    val dict = FrequencyDictionary(listOf("the", "this", "that", "there", "thank", "আমি", "আমার"))
+    check(dict.complete("th", 2) == listOf("the", "this"), "dict rank: ${dict.complete("th", 2)}")
+    check(dict.complete("Tha", 1) == listOf("That"), "dict case")
+    check(dict.complete("আম", 2) == listOf("আমি", "আমার"), "dict bn")
+    check(dict.corrections("thier").isEmpty(), "two edits ignored")
+    check(dict.corrections("thsi") == listOf("this"), "adjacent swap")
+    check(dict.corrections("that").isEmpty(), "known word untouched")
+    val recents = RecentList.push(listOf("b", "a"), "a", 2)
+    check(RecentList.parse(RecentList.serialize(recents)) == listOf("a", "b"), "recent order: $recents")
 
     println("PURE_IME_CHECK=OK")
 }

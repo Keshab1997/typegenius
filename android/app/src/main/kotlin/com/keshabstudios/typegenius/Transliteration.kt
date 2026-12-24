@@ -1128,6 +1128,7 @@ object SuggestionCorpus {
         language: String,
         recentWords: List<String>,
         includeAutocorrect: Boolean = true,
+        dictionary: FrequencyDictionary? = null,
     ): List<String> {
         val out = mutableListOf<String>()
         fun add(candidate: String) {
@@ -1147,11 +1148,17 @@ object SuggestionCorpus {
             }
             BIGRAMS[lower]?.forEach { add(it) }
             EMOJI_TRIGGERS[lower]?.let { if (out.size < 2) add(it) }
+            dictionary?.complete(word, 3)?.forEach { add(it) }
             for (candidate in corpus) {
                 if (candidate.startsWith(word, ignoreCase = true)) add(candidate)
             }
-            if (includeAutocorrect && out.size < 3 && word.length >= 3) {
-                autocorrect(word, corpus)?.let { add(it) }
+            if (includeAutocorrect && out.size < 3 && word.length >= 3 && dictionary?.contains(word) != true) {
+                val fromDictionary = dictionary?.corrections(word).orEmpty()
+                if (fromDictionary.isNotEmpty()) {
+                    fromDictionary.forEach { add(it) }
+                } else {
+                    autocorrect(word, corpus)?.let { add(it) }
+                }
             }
             EMOJI_TRIGGERS[lower]?.let { if (out.size < 3) add(it) }
         }

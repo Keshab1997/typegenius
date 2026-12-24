@@ -124,7 +124,12 @@ internal fun TypeGeniusIME.updateSuggestions() {
         }
         if ((isBnPhonetic() || isHiPhonetic()) && currentWord.isNotEmpty()) {
             isHighlightedPrimary = true
-            val nativeCandidates = Transliteration.candidates(activeWord, languageCode)
+            val converted = Transliteration.candidates(activeWord, languageCode)
+            // Keep the conversion first, then real words that complete it.
+            val completions = converted.firstOrNull()
+                ?.let { Dictionaries.get(this, languageCode)?.complete(it, 2) }
+                .orEmpty()
+            val nativeCandidates = converted.take(1) + completions + converted.drop(1)
             nativeCandidates.forEach { if (it !in candidates) candidates.add(it) }
             if (candidates.size < 3 && activeWord !in candidates) {
                 candidates.add(activeWord)
@@ -139,6 +144,7 @@ internal fun TypeGeniusIME.updateSuggestions() {
                     language = nativeLang,
                     recentWords = cachedRecentWords,
                     includeAutocorrect = cfg.autocorrect,
+                    dictionary = Dictionaries.get(this, nativeLang),
                 )
                 for (c in habits.learnedCompletions(activeWord)) {
                     if (c !in candidates) candidates.add(c)
@@ -155,6 +161,12 @@ internal fun TypeGeniusIME.updateSuggestions() {
                         context = appContext,
                         includeAutocorrect = cfg.autocorrect,
                         recentWords = cachedRecentWords,
+                        // Code and URL fields keep their own completions.
+                        dictionary = if (appContext == AppContext.CODE || appContext == AppContext.URL_SEARCH) {
+                            null
+                        } else {
+                            Dictionaries.get(this, languageCode)
+                        },
                     ),
                 )
             }

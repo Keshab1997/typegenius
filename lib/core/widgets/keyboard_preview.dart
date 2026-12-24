@@ -247,7 +247,7 @@ class _PreviewPalette {
     final suggestions = _suggestionsFor(settings.language);
 
     Color? borderFor(bool dark) => settings.keyBorders
-        ? (dark ? const Color(0x2EFFFFFF) : const Color(0x24202124))
+        ? (dark ? const Color(0x30FFFFFF) : const Color(0x2E202124))
         : null;
 
     if (dark && preset == 'ocean') {
@@ -256,7 +256,7 @@ class _PreviewPalette {
         normalKey: const Color(0xFF1E293B),
         specialKey: const Color(0xFF172033),
         mainText: const Color(0xFFF8FAFC),
-        secondaryText: const Color(0xFF94A3B8),
+        secondaryText: const Color(0xFFAAB7C7),
         enterBg: enterBg,
         onEnterBg: onEnterBg,
         keyBorder: borderFor(true),
@@ -308,7 +308,7 @@ class _PreviewPalette {
         normalKey: const Color(0xFF3C4043),
         specialKey: const Color(0xFF303134),
         mainText: const Color(0xFFFFFFFF),
-        secondaryText: const Color(0xFFBDC1C6),
+        secondaryText: const Color(0xFFCCD0D4),
         enterBg: enterBg,
         onEnterBg: onEnterBg,
         keyBorder: borderFor(true),
@@ -320,7 +320,7 @@ class _PreviewPalette {
       normalKey: Colors.white,
       specialKey: const Color(0xFFD9DCE3),
       mainText: const Color(0xFF202124),
-      secondaryText: const Color(0xFF5F6368),
+      secondaryText: const Color(0xFF52585D),
       enterBg: enterBg,
       onEnterBg: onEnterBg,
       keyBorder: borderFor(false),

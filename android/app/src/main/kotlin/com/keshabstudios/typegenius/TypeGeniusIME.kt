@@ -56,7 +56,15 @@ internal enum class EmojiTab(val label: String) {
     KAOMOJI("Kaomoji"),
 }
 
-internal data class AiActionDef(val label: String, val feature: String, val instruction: String)
+/** What happens with an AI answer: replace the text, offer three replies, only show it, or proofread. */
+internal enum class AiMode { REPLACE, REPLIES, READ_ONLY, PROOFREAD }
+
+internal data class AiActionDef(
+    val label: String,
+    val feature: String,
+    val instruction: String,
+    val mode: AiMode = AiMode.REPLACE,
+)
 
 class TypeGeniusIME : InputMethodService(), KeyListener {
 
@@ -145,6 +153,10 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     internal var lastOldSelection: String = ""
     internal var aiSource: String = ""
     internal var aiSourceSelected = false
+    internal var aiInsertOnly = false
+    internal var aiRequestId = 0
+    internal var aiRepliesView: LinearLayout? = null
+    internal var aiScrollView: ScrollView? = null
     internal var lastInsertedText: String = ""
     internal var activeSuggestions: List<String> = emptyList()
 
@@ -227,7 +239,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             if (currentKind == PanelKind.VOICE) showKeyboard()
         }
         // A spelling result must never be applied to another field.
-        if (!restarting && currentKind == PanelKind.SPELL) showKeyboard()
+        if (!restarting && (currentKind == PanelKind.SPELL || currentKind == PanelKind.AI)) showKeyboard()
         val inputClass = (attribute?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         numpadMode = inputClass == InputType.TYPE_CLASS_NUMBER ||
             inputClass == InputType.TYPE_CLASS_PHONE ||

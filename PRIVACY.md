@@ -76,3 +76,9 @@ Questions: see the repository's main README / issues.
 Tapping the অ✓ key sends the selected text (or up to 2000 characters before
 the cursor) to your AI Key Hub. Nothing is sent without that tap, and it is off
 in password fields.
+
+## AI Magic
+
+An AI action sends the selected text, or up to 2000 characters before the
+cursor, only when you tap it. "3 Replies" on an empty field uses the message you
+copied (not in incognito mode).

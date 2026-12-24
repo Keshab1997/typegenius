@@ -29,9 +29,9 @@ private const val SPELL_PROMPT = "You are a strict proofreader inside a keyboard
     "corrected text."
 
 /** What is being checked: [text] plus the whitespace that followed it, or a selection. */
-private data class SpellSource(val text: String, val suffix: String, val selected: Boolean, val trimmed: Boolean)
+internal data class SpellSource(val text: String, val suffix: String, val selected: Boolean, val trimmed: Boolean)
 
-private fun TypeGeniusIME.spellSource(): SpellSource? {
+internal fun TypeGeniusIME.spellSource(): SpellSource? {
     val ic = currentInputConnection ?: return null
     val selected = ic.getSelectedText(0)?.toString()
     if (!selected.isNullOrBlank()) {

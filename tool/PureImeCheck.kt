@@ -1,5 +1,6 @@
 import com.keshabstudios.typegenius.VoiceDictation
 import com.keshabstudios.typegenius.AiReplace
+import com.keshabstudios.typegenius.AiText
 import com.keshabstudios.typegenius.EmojiCatalog
 import com.keshabstudios.typegenius.SpellDiff
 import com.keshabstudios.typegenius.FrequencyDictionary
@@ -114,6 +115,13 @@ fun main() {
     check(AiReplace.tail("hi\nami kal asbo  ", "ami kal asbo") == "ami kal asbo  ", "ai tail")
     check(AiReplace.tail("ami kal asbo na", "ami kal asbo") == null, "ai changed text")
     check(AiReplace.tail("abc", "") == null, "ai empty source")
+
+    // 13. AI answer handling
+    check(AiText.maxTokens(10) == 512 && AiText.maxTokens(2000) == 4096, "ai tokens")
+    check(AiText.clean("\"ভালো আছি\"", "ভালো আছি") == "ভালো আছি", "ai quotes")
+    check(AiText.clean("```\nhello\n```", "x") == "hello", "ai fence")
+    check(AiText.clean("\"a\" and \"b\"", "x") == "\"a\" and \"b\"", "ai inner quotes kept")
+    check(AiText.replies("1. হ্যাঁ\n\n২) না\n- পরে\nextra") == listOf("হ্যাঁ", "না", "পরে"), "ai replies")
 
     println("PURE_IME_CHECK=OK")
 }

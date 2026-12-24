@@ -322,6 +322,37 @@ object AiReplace {
     }
 }
 
+/** Pure helpers around AI requests and answers. */
+object AiText {
+    /** Room for the answer grows with the input, so long text is not cut off. */
+    fun maxTokens(inputLength: Int): Int = (inputLength * 3 + 300).coerceIn(512, 4096)
+
+    /** Removes wrappers models sometimes add around the answer. */
+    fun clean(output: String, source: String): String {
+        var out = output.trim()
+        if (out.startsWith("```") && out.endsWith("```") && out.length > 6) {
+            out = out.removeSurrounding("```").substringAfter('\n').trim()
+        }
+        out = out.removeSurrounding("<text>", "</text>").trim()
+        for ((open, close) in listOf("\"" to "\"", "\u201C" to "\u201D")) {
+            if (!source.trim().startsWith(open) && out.length > 1 && out.startsWith(open) && out.endsWith(close) &&
+                out.indexOf(open, 1).let { it < 0 || it == out.length - 1 }
+            ) {
+                out = out.substring(1, out.length - 1).trim()
+            }
+        }
+        return out
+    }
+
+    private val LIST_MARKER = Regex("""^\s*(?:[-*•]|[0-9\u09E6-\u09EF]{1,2}[.)])\s*""")
+
+    /** One reply per line, without numbering or bullets. */
+    fun replies(output: String, limit: Int = 3): List<String> = output.lines()
+        .map { it.replace(LIST_MARKER, "").trim().removeSurrounding("\"") }
+        .filter { it.isNotEmpty() && !it.startsWith("```") }
+        .take(limit)
+}
+
 /** Offline word list in most-frequent-first order with fast prefix and typo lookup. */
 class FrequencyDictionary(words: List<String>) {
     private val byRank: List<String> = words.filter { it.isNotBlank() }.distinct()

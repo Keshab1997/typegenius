@@ -74,6 +74,7 @@ class _TypeGeniusAppState extends State<TypeGeniusApp>
       darkTheme: buildTypeGeniusTheme(
         brightness: Brightness.dark,
         accent: accent,
+        amoled: settings.amoledDark || settings.themePreset == 'amoled',
       ),
       home: _settings == null
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))

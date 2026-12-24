@@ -134,7 +134,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             const SizedBox(height: TgTokens.spaceMd),
             SandboxCard(controller: _sandboxController),
             const SizedBox(height: TgTokens.spaceXl),
-            const TgSectionHeader('Dashboard'),
             DashboardGrid(settings: settings),
             const SizedBox(height: TgTokens.spaceXl),
             const TgSectionHeader(

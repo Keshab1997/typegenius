@@ -14,6 +14,12 @@ class DashboardGrid extends StatelessWidget {
 
   final SettingsModel settings;
 
+  static String _formatPreset(String preset) {
+    if (preset == 'amoled') return 'AMOLED';
+    if (preset.isEmpty) return 'Default';
+    return '${preset[0].toUpperCase()}${preset.substring(1)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -36,52 +42,75 @@ class DashboardGrid extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: TgTokens.spaceMd),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: TgTokens.spaceSm,
-              crossAxisSpacing: TgTokens.spaceSm,
-              childAspectRatio: 1.55,
-              children: <Widget>[
-                _StatTile(
-                  icon: Icons.translate,
-                  label: 'Language',
-                  value:
-                      '${settings.language.label} · ${settings.language.nativeLabel}',
-                ),
-                _StatTile(
-                  icon: Icons.palette_outlined,
-                  label: 'Theme preset',
-                  value: settings.themePreset,
-                ),
-                _StatTile(
-                  icon: Icons.shortcut_outlined,
-                  label: 'Shortcut macros',
-                  value: '${settings.macros.length}',
-                ),
-                _StatTile(
-                  icon: Icons.auto_awesome,
-                  label: 'AI model',
-                  value: '${settings.model} · ${settings.tier}',
-                ),
-                _StatTile(
-                  icon: Icons.bolt_outlined,
-                  label: 'AI actions used',
-                  value: '${settings.aiUsageCount}',
-                ),
-                _StatTile(
-                  icon: Icons.history_outlined,
-                  label: 'Last AI model',
-                  value: settings.lastAiModel.isEmpty
-                      ? '—'
-                      : settings.lastAiModel,
-                ),
-                _KeyHubTile(configured: settings.hasAiConfig),
-              ],
+            // Two-column auto-sizing stat rows avoid fixed-aspect-ratio
+            // overflows on narrow phones or enlarged text scales, and the
+            // AI Key Hub spans full width so there is no orphan grid cell.
+            _StatRow(
+              left: _StatTile(
+                icon: Icons.translate,
+                label: 'Language',
+                value:
+                    '${settings.language.label} · ${settings.language.nativeLabel}',
+              ),
+              right: _StatTile(
+                icon: Icons.palette_outlined,
+                label: 'Theme preset',
+                value: _formatPreset(settings.themePreset),
+              ),
             ),
+            const SizedBox(height: TgTokens.spaceSm),
+            _StatRow(
+              left: _StatTile(
+                icon: Icons.shortcut_outlined,
+                label: 'Shortcut macros',
+                value: '${settings.macros.length}',
+              ),
+              right: _StatTile(
+                icon: Icons.auto_awesome,
+                label: 'AI model',
+                value: '${settings.model} · ${settings.tier}',
+              ),
+            ),
+            const SizedBox(height: TgTokens.spaceSm),
+            _StatRow(
+              left: _StatTile(
+                icon: Icons.bolt_outlined,
+                label: 'AI actions used',
+                value: '${settings.aiUsageCount}',
+              ),
+              right: _StatTile(
+                icon: Icons.history_outlined,
+                label: 'Last AI model',
+                value: settings.lastAiModel.isEmpty
+                    ? '—'
+                    : settings.lastAiModel,
+              ),
+            ),
+            const SizedBox(height: TgTokens.spaceSm),
+            _KeyHubTile(configured: settings.hasAiConfig),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _StatRow extends StatelessWidget {
+  const _StatRow({required this.left, required this.right});
+
+  final Widget left;
+  final Widget right;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Expanded(child: left),
+          const SizedBox(width: TgTokens.spaceSm),
+          Expanded(child: right),
+        ],
       ),
     );
   }
@@ -144,28 +173,48 @@ class _KeyHubTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final color = configured ? AppPalette.success : AppPalette.warning;
     return Container(
-      padding: const EdgeInsets.all(TgTokens.spaceSm + 2),
+      padding: const EdgeInsets.symmetric(
+        horizontal: TgTokens.spaceMd,
+        vertical: TgTokens.spaceSm + 2,
+      ),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(TgTokens.radiusMd),
         border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Row(
         children: <Widget>[
-          TgIconBadge(icon: Icons.key_outlined, color: color, size: 32),
-          const SizedBox(height: TgTokens.spaceSm),
+          TgIconBadge(icon: Icons.key_outlined, color: color, size: 34),
+          const SizedBox(width: TgTokens.spaceMd),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'AI Key Hub',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  configured
+                      ? 'Ready for AI Magic actions'
+                      : 'Build-time key missing',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: TgTokens.spaceSm),
           TgStatusPill(
             label: configured ? 'Configured' : 'Not configured',
             color: color,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'AI Key Hub',
-            style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),

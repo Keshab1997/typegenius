@@ -104,6 +104,12 @@ class SetupHeroCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
+                    TgStatusPill(
+                      label: statusLabel,
+                      color: statusColor,
+                      icon: statusIcon,
+                    ),
+                    const SizedBox(height: TgTokens.spaceSm),
                     Text(
                       headline,
                       style: Theme.of(context).textTheme.titleMedium
@@ -119,11 +125,6 @@ class SetupHeroCard extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-              TgStatusPill(
-                label: statusLabel,
-                color: statusColor,
-                icon: statusIcon,
               ),
             ],
           ),

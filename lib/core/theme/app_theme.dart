@@ -205,7 +205,7 @@ ThemeData buildTypeGeniusTheme({
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: elevated,
-      contentTextStyle: TextStyle(
+      contentTextStyle: textTheme.bodyMedium?.copyWith(
         color: text,
         fontSize: 13.5,
         fontWeight: FontWeight.w500,
@@ -253,7 +253,7 @@ ThemeData buildTypeGeniusTheme({
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, TgTokens.minTapTarget),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        textStyle: textTheme.labelLarge,
         shape: roundedMd,
       ),
     ),
@@ -263,14 +263,14 @@ ThemeData buildTypeGeniusTheme({
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         foregroundColor: text,
         side: BorderSide(color: border),
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        textStyle: textTheme.labelLarge,
         shape: roundedMd,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(0, 40),
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        textStyle: textTheme.labelLarge,
         shape: roundedMd,
       ),
     ),
@@ -297,7 +297,7 @@ ThemeData buildTypeGeniusTheme({
     chipTheme: ChipThemeData(
       backgroundColor: elevated,
       selectedColor: accent.withValues(alpha: 0.18),
-      labelStyle: TextStyle(
+      labelStyle: textTheme.bodySmall?.copyWith(
         fontSize: 12.5,
         fontWeight: FontWeight.w500,
         color: text,
@@ -314,12 +314,7 @@ ThemeData buildTypeGeniusTheme({
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleSpacing: 16,
-      titleTextStyle: TextStyle(
-        color: text,
-        fontSize: 20,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
-      ),
+      titleTextStyle: textTheme.titleLarge?.copyWith(color: text),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: surface,

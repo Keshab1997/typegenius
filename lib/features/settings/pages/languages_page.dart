@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/settings/settings_model.dart';
+import '../../../core/widgets/tg_components.dart';
 
 class LanguagesSettingsPage extends StatelessWidget {
   const LanguagesSettingsPage({
@@ -16,13 +17,16 @@ class LanguagesSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: <Widget>[
         Text(
           'Keyboard language — switch any time with the 🌐 key on the keyboard.',
           style: TextStyle(color: scheme.onSurfaceVariant),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
+
+        // Per-language cards — native script shown large.
+        TgSectionHeader('Keyboard language'),
         Card(
           child: RadioGroup<AppLanguage>(
             groupValue: settings.language,
@@ -33,17 +37,36 @@ class LanguagesSettingsPage extends StatelessWidget {
               children: <Widget>[
                 for (final language in AppLanguage.values)
                   RadioListTile<AppLanguage>(
-                    title: Text('${language.label} · ${language.nativeLabel}'),
-                    subtitle: Text(language.localeTag),
                     value: language,
+                    title: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          language.nativeLabel,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${language.label} · ${language.localeTag}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 14),
-        Text('Bengali layout', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 8),
+
+        // Bengali layout mode.
+        TgSectionHeader('Bengali layout'),
         SegmentedButton<String>(
           segments: const <ButtonSegment<String>>[
             ButtonSegment(value: 'phonetic', label: Text('বাংলা (Abc)')),
@@ -53,9 +76,9 @@ class LanguagesSettingsPage extends StatelessWidget {
           onSelectionChanged: (v) =>
               onChanged(settings.copyWith(bnInputMode: v.first)),
         ),
-        const SizedBox(height: 14),
-        Text('Hindi layout', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 8),
+
+        // Hindi layout mode.
+        TgSectionHeader('Hindi layout'),
         SegmentedButton<String>(
           segments: const <ButtonSegment<String>>[
             ButtonSegment(value: 'phonetic', label: Text('हिन्दी (Abc)')),
@@ -65,7 +88,8 @@ class LanguagesSettingsPage extends StatelessWidget {
           onSelectionChanged: (v) =>
               onChanged(settings.copyWith(hiInputMode: v.first)),
         ),
-        const SizedBox(height: 14),
+
+        const SizedBox(height: 6),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),

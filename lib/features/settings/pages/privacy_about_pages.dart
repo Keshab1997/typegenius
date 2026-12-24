@@ -1,18 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/tg_components.dart';
+
 class PrivacySettingsPage extends StatelessWidget {
   const PrivacySettingsPage({super.key});
 
-  static const _commitments = <(IconData, String)>[
+  // Messaging mirrors PRIVACY.md exactly — edit both together.
+  static const _onDevice = <(IconData, String)>[
     (
       Icons.keyboard,
       'Your typing stays on your phone. Keystrokes are never sent to AI.',
-    ),
-    (
-      Icons.auto_awesome,
-      'Text is sent to your AI Key Hub only when you explicitly tap an '
-          'AI Magic action, and only the text you chose (selection or current '
-          'field text).',
     ),
     (
       Icons.lock_outline,
@@ -24,6 +21,15 @@ class PrivacySettingsPage extends StatelessWidget {
       'Clipboard history is stored only on this device, is never uploaded '
           'automatically, and can be cleared any time in Settings > Clipboard.',
     ),
+  ];
+
+  static const _aiAndCredentials = <(IconData, String)>[
+    (
+      Icons.auto_awesome,
+      'Text is sent to your AI Key Hub only when you explicitly tap an '
+          'AI Magic action, and only the text you chose (selection or current '
+          'field text).',
+    ),
     (
       Icons.key,
       'The AI Key Hub Connected App token for this build is injected at '
@@ -32,6 +38,9 @@ class PrivacySettingsPage extends StatelessWidget {
           'any API-client token embedded in an app binary it can be extracted '
           'from the APK, so the hub scopes it with a daily quota.',
     ),
+  ];
+
+  static const _voiceAndControls = <(IconData, String)>[
     (
       Icons.mic,
       'Voice typing uses Android\'s system speech recogniser; audio is '
@@ -47,41 +56,83 @@ class PrivacySettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+
+    Widget commitmentCard(String title, List<(IconData, String)> items) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            TgSectionHeader(title),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Column(
+                  children: <Widget>[
+                    for (final (icon, text) in items)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Icon(icon, size: 19, color: scheme.primary),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                text,
+                                style: const TextStyle(height: 1.35),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: <Widget>[
-        Text(
-          'TypeGenius AI privacy commitments',
-          style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 12),
+        // Header.
         Card(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Column(
+            padding: const EdgeInsets.all(16),
+            child: Row(
               children: <Widget>[
-                for (final (icon, text) in _commitments)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Icon(icon, size: 19, color: scheme.primary),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            text,
-                            style: const TextStyle(height: 1.35),
-                          ),
+                TgIconBadge(
+                  icon: Icons.privacy_tip_outlined,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'Privacy commitments',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'What never leaves your phone',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: scheme.onSurfaceVariant,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
         ),
+        const SizedBox(height: 4),
+        commitmentCard('On-device by default', _onDevice),
+        commitmentCard('AI & credentials', _aiAndCredentials),
+        commitmentCard('Voice & your controls', _voiceAndControls),
       ],
     );
   }
@@ -94,64 +145,74 @@ class AboutSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: <Widget>[
+        // Header.
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(16),
+            child: Row(
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: scheme.primary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(12),
+                TgIconBadge(icon: Icons.auto_awesome, color: scheme.primary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'TypeGenius AI',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      child: Icon(Icons.auto_awesome, color: scheme.primary),
-                    ),
-                    const SizedBox(width: 12),
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'TypeGenius AI',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'com.keshabstudios.typegenius',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: scheme.onSurfaceVariant,
                         ),
-                        Text('com.keshabstudios.typegenius'),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Flutter settings app + native Kotlin InputMethodService '
-                  'keyboard. AI features run through your existing AI Key Hub '
-                  'gateway (POST /functions/v1/ai-chat) using the Connected '
-                  'App baked into this build at compile time — no provider '
-                  'keys in source.',
-                  style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
-                ),
-                const SizedBox(height: 12),
-                const Text('Languages: English · বাংলা · हिन्दी'),
-                const SizedBox(height: 8),
-                Text(
-                  'Offline word lists: FrequencyWords by Hermit Dave '
-                  '(OpenSubtitles 2018), CC BY-SA 4.0.',
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 12,
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
+        ),
+
+        // What it is.
+        TgSectionHeader('What it is'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Flutter settings app + native Kotlin InputMethodService '
+              'keyboard. AI features run through your existing AI Key Hub '
+              'gateway (POST /functions/v1/ai-chat) using the Connected '
+              'App baked into this build at compile time — no provider '
+              'keys in source.',
+              style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+            ),
+          ),
+        ),
+
+        // Languages & offline data.
+        TgSectionHeader('Languages & offline data'),
+        TgSettingsGroup(
+          children: <Widget>[
+            const ListTile(
+              leading: Icon(Icons.translate, size: 20),
+              title: Text('Languages'),
+              subtitle: Text('English · বাংলা · हिन्दी'),
+            ),
+            const ListTile(
+              leading: Icon(Icons.offline_bolt_outlined, size: 20),
+              title: Text('Offline word lists'),
+              subtitle: Text(
+                'FrequencyWords by Hermit Dave (OpenSubtitles 2018), CC BY-SA 4.0.',
+              ),
+            ),
+          ],
         ),
       ],
     );

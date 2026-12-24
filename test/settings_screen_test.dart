@@ -36,11 +36,18 @@ void main() {
         ),
       ),
     );
-    expect(find.text('AMOLED true black'), findsOneWidget);
+    await tester.ensureVisible(find.text('Ocean'));
+    await tester.pumpAndSettle();
     expect(find.text('Ocean'), findsOneWidget);
     await tester.tap(find.text('Ocean'));
     await tester.pump();
     expect(current.themePreset, 'ocean');
+    await tester.scrollUntilVisible(
+      find.text('AMOLED true black'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('AMOLED true black'), findsOneWidget);
   });
 
   testWidgets('Languages page switches Hindi layout to native कख', (
@@ -92,10 +99,76 @@ void main() {
         ),
       ),
     );
-    await tester.scrollUntilVisible(find.text('Backup & restore'), 250);
+    await tester.scrollUntilVisible(
+      find.text('Backup & restore'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Backup & restore'));
     await tester.pumpAndSettle();
     expect(find.text('Backup & restore settings'), findsOneWidget);
     expect(find.textContaining('super-secret-xyz'), findsNothing);
+  });
+
+  testWidgets('Root groups tiles under the three section headers', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        SettingsScreen(
+          settings: const SettingsModel(),
+          imeBridge: _FakeImeBridge(),
+          onChanged: (_) async {},
+        ),
+      ),
+    );
+    // First two sections are within the initial mount window.
+    expect(find.text('KEYBOARD'), findsOneWidget);
+    expect(find.text('INTELLIGENCE'), findsOneWidget);
+    for (final title in <String>[
+      'Languages',
+      'Appearance',
+      'Typing',
+      'Voice typing',
+      'AI settings',
+      'Clipboard',
+    ]) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+    // Scroll the privacy section into view.
+    await tester.drag(find.byType(ListView).first, const Offset(0, -700));
+    await tester.pumpAndSettle();
+    expect(find.text('PRIVACY & APP'), findsOneWidget);
+    for (final title in <String>[
+      'Privacy & security',
+      'Backup & restore',
+      'Reset learned words',
+      'About',
+    ]) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+  });
+
+  testWidgets('Root search filters tiles and shows an empty state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        SettingsScreen(
+          settings: const SettingsModel(),
+          imeBridge: _FakeImeBridge(),
+          onChanged: (_) async {},
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'clip');
+    await tester.pump();
+    expect(find.text('Clipboard'), findsOneWidget);
+    expect(find.text('Languages'), findsNothing);
+    expect(find.text('AI settings'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pump();
+    expect(find.text('Clipboard'), findsNothing);
+    expect(find.textContaining('No settings match'), findsOneWidget);
   });
 }

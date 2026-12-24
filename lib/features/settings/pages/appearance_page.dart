@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/settings/settings_model.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/keyboard_preview.dart';
+import '../../../core/widgets/tg_components.dart';
 
 class AppearanceSettingsPage extends StatelessWidget {
   const AppearanceSettingsPage({
@@ -12,21 +15,104 @@ class AppearanceSettingsPage extends StatelessWidget {
   final SettingsModel settings;
   final Future<void> Function(SettingsModel) onChanged;
 
+  static const _accents = <(String, Color)>[
+    ('Purple', Color(0xFF8B5CF6)),
+    ('Electric blue', Color(0xFF38BDF8)),
+    ('Rose', Color(0xFFF43F5E)),
+    ('Emerald', Color(0xFF10B981)),
+    ('Amber', Color(0xFFF59E0B)),
+  ];
+
+  static const _presets = <(String, String, Color)>[
+    ('default', 'Default', AppPalette.accent),
+    ('amoled', 'AMOLED', Colors.black),
+    ('ocean', 'Ocean', AppPalette.oceanAccent),
+    ('forest', 'Forest', AppPalette.forestAccent),
+    ('sunset', 'Sunset', AppPalette.sunsetAccent),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    const accents = <(String, Color)>[
-      ('Purple', Color(0xFF8B5CF6)),
-      ('Electric blue', Color(0xFF38BDF8)),
-      ('Rose', Color(0xFFF43F5E)),
-      ('Emerald', Color(0xFF10B981)),
-      ('Amber', Color(0xFFF59E0B)),
-    ];
-    final previewDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
+    final percent = (settings.keyboardHeightFactor * 100).round();
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: <Widget>[
-        Text('Theme', style: Theme.of(context).textTheme.titleMedium),
+        // -----------------------------------------------------------------
+        // Live preview — reflects preset / accent / key borders / number row
+        // / height factor / one-handed mode exactly like the native IME.
+        // -----------------------------------------------------------------
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    Text(
+                      'Live preview',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    TgStatusPill(
+                      label: 'Updates instantly',
+                      color: scheme.primary,
+                      icon: Icons.visibility_outlined,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                KeyboardPreview(settings: settings),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 8),
+
+        // Accent colour swatches.
+        TgSectionHeader('Accent colour'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            for (final (name, color) in _accents)
+              _AccentSwatch(
+                name: name,
+                color: color,
+                selected: settings.accentColorValue == color.toARGB32(),
+                onTap: () => onChanged(
+                  settings.copyWith(accentColorValue: color.toARGB32()),
+                ),
+              ),
+          ],
+        ),
+
+        // Theme preset cards.
+        TgSectionHeader('Theme preset'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final (id, label, dot) in _presets)
+              _PresetCard(
+                label: label,
+                dot: dot,
+                selected: settings.themePreset == id,
+                onTap: () => onChanged(
+                  settings.copyWith(
+                    themePreset: id,
+                    amoledDark: id == 'amoled',
+                  ),
+                ),
+              ),
+          ],
+        ),
+
+        // Theme mode selector.
+        TgSectionHeader('Theme mode'),
         Card(
           child: RadioGroup<ThemeMode>(
             groupValue: settings.themeMode,
@@ -48,55 +134,29 @@ class AppearanceSettingsPage extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Column(
-            children: <Widget>[
-              SwitchListTile(
-                title: const Text('AMOLED true black'),
-                subtitle: const Text('Pure #000000 background in dark mode'),
-                value: settings.amoledDark,
-                onChanged: (v) => onChanged(settings.copyWith(amoledDark: v)),
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              SwitchListTile(
-                title: const Text('Key borders'),
-                subtitle: const Text('Subtle outline around each keycap'),
-                value: settings.keyBorders,
-                onChanged: (v) => onChanged(settings.copyWith(keyBorders: v)),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text('Theme preset', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        const SizedBox(height: 4),
+
+        // AMOLED + key borders.
+        TgSectionHeader('Keyboard surface'),
+        TgSettingsGroup(
           children: <Widget>[
-            for (final (id, label) in const <(String, String)>[
-              ('default', 'Default'),
-              ('amoled', 'AMOLED'),
-              ('ocean', 'Ocean'),
-              ('forest', 'Forest'),
-              ('sunset', 'Sunset'),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected: settings.themePreset == id,
-                onSelected: (_) => onChanged(
-                  settings.copyWith(
-                    themePreset: id,
-                    amoledDark: id == 'amoled',
-                  ),
-                ),
-              ),
+            SwitchListTile(
+              title: const Text('AMOLED true black'),
+              subtitle: const Text('Pure #000000 background in dark mode'),
+              value: settings.amoledDark,
+              onChanged: (v) => onChanged(settings.copyWith(amoledDark: v)),
+            ),
+            SwitchListTile(
+              title: const Text('Key borders'),
+              subtitle: const Text('Subtle outline around each keycap'),
+              value: settings.keyBorders,
+              onChanged: (v) => onChanged(settings.copyWith(keyBorders: v)),
+            ),
           ],
         ),
-        const SizedBox(height: 16),
-        Text('One-handed mode', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
+
+        // One-handed mode.
+        TgSectionHeader('One-handed mode'),
         SegmentedButton<String>(
           segments: const <ButtonSegment<String>>[
             ButtonSegment(value: 'OFF', label: Text('Off')),
@@ -107,58 +167,20 @@ class AppearanceSettingsPage extends StatelessWidget {
           onSelectionChanged: (v) =>
               onChanged(settings.copyWith(oneHandedMode: v.first)),
         ),
-        const SizedBox(height: 18),
-        Text('Accent colour', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+
+        // Keyboard height.
+        TgSectionHeader('Keyboard height'),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            for (final (name, color) in accents)
-              ChoiceChip(
-                avatar: Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                label: Text(name),
-                selected: settings.accentColorValue == color.toARGB32(),
-                onSelected: (_) => onChanged(
-                  settings.copyWith(accentColorValue: color.toARGB32()),
-                ),
+            Text('Height', style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              '$percent%',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: scheme.primary,
+                fontWeight: FontWeight.w700,
               ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        Text(
-          'Keyboard height: ${settings.keyboardHeightFactor.toStringAsFixed(2)}×',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: <Widget>[
-            for (final (label, factor) in const <(String, double)>[
-              ('Short', 0.88),
-              ('Normal', 1.00),
-              ('Tall', 1.15),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected:
-                    (settings.keyboardHeightFactor <= 0.93 &&
-                        label == 'Short') ||
-                    (settings.keyboardHeightFactor >= 1.08 &&
-                        label == 'Tall') ||
-                    (settings.keyboardHeightFactor > 0.93 &&
-                        settings.keyboardHeightFactor < 1.08 &&
-                        label == 'Normal'),
-                onSelected: (_) =>
-                    onChanged(settings.copyWith(keyboardHeightFactor: factor)),
-              ),
+            ),
           ],
         ),
         Slider(
@@ -166,150 +188,134 @@ class AppearanceSettingsPage extends StatelessWidget {
           min: 0.85,
           max: 1.35,
           divisions: 10,
-          label: '${settings.keyboardHeightFactor.toStringAsFixed(2)}×',
+          label: '$percent%',
           onChanged: (v) =>
               onChanged(settings.copyWith(keyboardHeightFactor: v)),
         ),
-        const SizedBox(height: 4),
-        // Live preview matching the Gboard-inspired native IME palette.
-        Container(
-          decoration: BoxDecoration(
-            color: previewDark
-                ? (settings.amoledDark ? Colors.black : const Color(0xFF202124))
-                : const Color(0xFFF0F1F5),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: previewDark
-                  ? const Color(0xFF303134)
-                  : const Color(0xFFD9DCE3),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: <Widget>[
+            Text(
+              '85%',
+              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
             ),
-          ),
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            children: <Widget>[
-              for (final (idx, row) in <List<String>>[
-                <String>['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
-                <String>['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
-              ].indexed)
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: idx == 1 ? 14 : 0),
-                  child: Row(
-                    children: <Widget>[
-                      for (final key in row)
-                        Expanded(
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 2,
-                              vertical: 3,
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: previewDark
-                                  ? (settings.amoledDark
-                                        ? const Color(0xFF18181B)
-                                        : const Color(0xFF3C4043))
-                                  : Colors.white,
-                              borderRadius: BorderRadius.circular(6),
-                              border: settings.keyBorders
-                                  ? Border.all(
-                                      color: previewDark
-                                          ? Colors.white.withValues(alpha: 0.22)
-                                          : Colors.black.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                    )
-                                  : null,
-                            ),
-                            child: Text(
-                              key,
-                              style: TextStyle(
-                                color: previewDark
-                                    ? Colors.white
-                                    : const Color(0xFF202124),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 3),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    flex: 2,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: previewDark
-                            ? const Color(0xFF303134)
-                            : const Color(0xFFD9DCE3),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '?123',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: previewDark
-                              ? Colors.white
-                              : const Color(0xFF202124),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 5,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: previewDark
-                            ? const Color(0xFF3C4043)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        settings.language.nativeLabel,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: previewDark
-                              ? const Color(0xFFBDC1C6)
-                              : const Color(0xFF5F6368),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: Color(
-                          settings.accentColorValue == 0xFF8B5CF6
-                              ? 0xFF7C3AED
-                              : settings.accentColorValue,
-                        ),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Icon(
-                        Icons.keyboard_return,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            Text(
+              '135%',
+              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+/// Circular accent swatch with a selected ring and an accessibility label.
+class _AccentSwatch extends StatelessWidget {
+  const _AccentSwatch({
+    required this.name,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Accent $name',
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? color : Colors.transparent,
+                width: 2.5,
+              ),
+            ),
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.black.withValues(alpha: 0.10)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Visual theme-preset card: colour dot + label + selected border.
+class _PresetCard extends StatelessWidget {
+  const _PresetCard({
+    required this.label,
+    required this.dot,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color dot;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(TgTokens.radiusMd),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.primary.withValues(alpha: 0.10)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(TgTokens.radiusMd),
+          border: Border.all(
+            color: selected ? scheme.primary : scheme.outlineVariant,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: dot,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.black.withValues(alpha: 0.15)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? scheme.primary : null,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -4,6 +4,8 @@ import '../../../core/ai/ai_actions.dart';
 import '../../../core/ai/ai_key_hub_client.dart';
 import '../../../core/ai/ai_writing_service.dart';
 import '../../../core/settings/settings_model.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/tg_components.dart';
 
 class AiSettingsPage extends StatefulWidget {
   const AiSettingsPage({
@@ -195,118 +197,159 @@ class AiSettingsPageState extends State<AiSettingsPage> {
   Widget build(BuildContext context) {
     final settings = widget.settings;
     final scheme = Theme.of(context).colorScheme;
-    final statusColor = settings.hasAiConfig
-        ? const Color(0xFF10B981)
-        : const Color(0xFFF59E0B);
+    final configured = settings.hasAiConfig;
+    final statusColor = configured ? AppPalette.success : AppPalette.warning;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: <Widget>[
+        // -------------------------------------------------------------
+        // Build-time configuration status — credentials are never fields.
+        // -------------------------------------------------------------
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
-            child: Row(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Icon(
-                  settings.hasAiConfig
-                      ? Icons.check_circle_outline
-                      : Icons.info_outline,
-                  color: statusColor,
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      configured
+                          ? Icons.check_circle_outline
+                          : Icons.info_outline,
+                      color: statusColor,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    TgStatusPill(
+                      label: configured ? 'Configured' : 'Not configured',
+                      color: statusColor,
+                      icon: configured
+                          ? Icons.check_circle_outline
+                          : Icons.error_outline,
+                    ),
+                    const Spacer(),
+                    Text(
+                      settings.effectiveAppId,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        settings.hasAiConfig
-                            ? 'Configured in this build (${settings.effectiveAppId})'
-                            : 'Not configured in this build',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'AI is configured at build time — this build talks to '
-                        'your AI Key Hub gateway (POST /functions/v1/ai-chat) '
-                        'as the "typegenius" Connected App. Credentials are not '
-                        'stored in Settings and are never typed in by hand. A '
-                        'build made without the AI_HUB_APP_TOKEN define has AI '
-                        'disabled.',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.35,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: 10),
+                Text(
+                  'AI is configured at build time — this build talks to '
+                  'your AI Key Hub gateway (POST /functions/v1/ai-chat) '
+                  'as the "typegenius" Connected App. Credentials are not '
+                  'stored in Settings and are never typed in by hand. A '
+                  'build made without the AI_HUB_APP_TOKEN define has AI '
+                  'disabled.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _model,
-          decoration: const InputDecoration(
-            labelText: 'Model',
-            hintText: 'auto, hub/speed, hub/balanced, hub/intelligence…',
-          ),
-          autocorrect: false,
-          enableSuggestions: false,
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
+
+        // Usage stats — count and last model only, never message text.
+        TgSectionHeader('Usage'),
+        TgSettingsGroup(
           children: <Widget>[
-            for (final preset in _modelPresets)
-              ChoiceChip(
-                visualDensity: VisualDensity.compact,
-                label: Text(preset, style: const TextStyle(fontSize: 12.5)),
-                selected: _model.text.trim() == preset,
-                onSelected: (_) => setState(() => _model.text = preset),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _provider,
-          decoration: const InputDecoration(
-            labelText: 'Provider (optional)',
-            hintText: 'Leave empty to let AI Key Hub route',
-          ),
-          autocorrect: false,
-          enableSuggestions: false,
-        ),
-        const SizedBox(height: 14),
-        Text('Tier', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 6),
-        SegmentedButton<String>(
-          segments: const <ButtonSegment<String>>[
-            ButtonSegment(value: 'fast', label: Text('Fast')),
-            ButtonSegment(value: 'balanced', label: Text('Balanced')),
-            ButtonSegment(value: 'smart', label: Text('Smart')),
-          ],
-          selected: <String>{_tier},
-          onSelectionChanged: (values) => setState(() => _tier = values.first),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: <Widget>[
-            Text(
-              'Custom AI prompt chips',
-              style: Theme.of(context).textTheme.titleSmall,
+            TgSettingsTile(
+              icon: Icons.bar_chart_outlined,
+              title: 'AI actions used',
+              subtitle: '${settings.aiUsageCount} on this device',
             ),
-            TextButton.icon(
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add'),
-              onPressed: _addCustomPrompt,
+            TgSettingsTile(
+              icon: Icons.history,
+              title: 'Last model',
+              subtitle: settings.lastAiModel.isEmpty
+                  ? 'No AI call yet'
+                  : settings.lastAiModel,
             ),
           ],
+        ),
+
+        // Model + provider + tier.
+        TgSectionHeader('Model & routing'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                TextField(
+                  controller: _model,
+                  decoration: const InputDecoration(
+                    labelText: 'Model',
+                    hintText:
+                        'auto, hub/speed, hub/balanced, hub/intelligence…',
+                  ),
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (final preset in _modelPresets)
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          preset,
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                        selected: _model.text.trim() == preset,
+                        onSelected: (_) => setState(() => _model.text = preset),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _provider,
+                  decoration: const InputDecoration(
+                    labelText: 'Provider (optional)',
+                    hintText: 'Leave empty to let AI Key Hub route',
+                  ),
+                  autocorrect: false,
+                  enableSuggestions: false,
+                ),
+                const SizedBox(height: 14),
+                Text('Tier', style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: const <ButtonSegment<String>>[
+                    ButtonSegment(value: 'fast', label: Text('Fast')),
+                    ButtonSegment(value: 'balanced', label: Text('Balanced')),
+                    ButtonSegment(value: 'smart', label: Text('Smart')),
+                  ],
+                  selected: <String>{_tier},
+                  onSelectionChanged: (values) =>
+                      setState(() => _tier = values.first),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Custom prompt chips manager (existing behaviour unchanged).
+        TgSectionHeader(
+          'Custom AI prompt chips',
+          trailing: TextButton.icon(
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add'),
+            onPressed: _addCustomPrompt,
+          ),
         ),
         Card(
           child: settings.customAiPrompts.isEmpty
@@ -381,16 +424,12 @@ class AiSettingsPageState extends State<AiSettingsPage> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color:
-                    (_lastOk == true
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFEF4444))
+                    (_lastOk == true ? AppPalette.success : AppPalette.danger)
                         .withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(TgTokens.radiusMd),
                 border: Border.all(
                   color:
-                      (_lastOk == true
-                              ? const Color(0xFF10B981)
-                              : const Color(0xFFEF4444))
+                      (_lastOk == true ? AppPalette.success : AppPalette.danger)
                           .withValues(alpha: 0.35),
                 ),
               ),

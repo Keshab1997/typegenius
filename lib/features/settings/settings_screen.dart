@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/settings/settings_model.dart';
+import '../../core/widgets/tg_components.dart';
 import '../../platform/ime_bridge.dart';
 import 'pages/ai_settings_page.dart';
 import 'pages/appearance_page.dart';
@@ -12,6 +13,7 @@ import 'pages/languages_page.dart';
 import 'pages/privacy_about_pages.dart';
 import 'pages/typing_page.dart';
 import 'pages/voice_page.dart';
+import 'widgets/settings_search_field.dart';
 
 enum SettingsPage {
   root,
@@ -43,8 +45,18 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+/// One tappable row on the settings root list.
+typedef _RootEntry = ({
+  IconData icon,
+  String title,
+  String subtitle,
+  VoidCallback onTap,
+  bool danger,
+});
+
 class _SettingsScreenState extends State<SettingsScreen> {
   late SettingsPage _page;
+  String _query = '';
 
   @override
   void initState() {
@@ -112,177 +124,176 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _rootList(SettingsModel settings) {
     final scheme = Theme.of(context).colorScheme;
-    Widget sectionLabel(String label) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-          color: scheme.primary,
-        ),
+    final query = _query.trim().toLowerCase();
+    bool matches(String title, String subtitle) =>
+        query.isEmpty ||
+        title.toLowerCase().contains(query) ||
+        subtitle.toLowerCase().contains(query);
+
+    List<_RootEntry> filter(List<_RootEntry> entries) =>
+        entries.where((e) => matches(e.title, e.subtitle)).toList();
+
+    final sections = <(String, List<_RootEntry>)>[
+      (
+        'Keyboard',
+        filter(<_RootEntry>[
+          (
+            icon: Icons.language,
+            title: 'Languages',
+            subtitle:
+                '${settings.language.label} · ${settings.language.nativeLabel}',
+            onTap: () => _go(SettingsPage.languages),
+            danger: false,
+          ),
+          (
+            icon: Icons.palette_outlined,
+            title: 'Appearance',
+            subtitle: 'Theme, accent, keyboard height',
+            onTap: () => _go(SettingsPage.appearance),
+            danger: false,
+          ),
+          (
+            icon: Icons.keyboard_outlined,
+            title: 'Typing',
+            subtitle: 'Suggestions, autocorrect, keys',
+            onTap: () => _go(SettingsPage.typing),
+            danger: false,
+          ),
+          (
+            icon: Icons.mic_none,
+            title: 'Voice typing',
+            subtitle: 'Bengali · English · Hindi',
+            onTap: () => _go(SettingsPage.voice),
+            danger: false,
+          ),
+        ]),
       ),
+      (
+        'Intelligence',
+        filter(<_RootEntry>[
+          (
+            icon: Icons.auto_awesome,
+            title: 'AI settings',
+            subtitle: settings.hasAiConfig
+                ? 'Configured · ${settings.effectiveAppId}'
+                : 'Build-time config · model & tier',
+            onTap: () => _go(SettingsPage.ai),
+            danger: false,
+          ),
+          (
+            icon: Icons.content_paste_outlined,
+            title: 'Clipboard',
+            subtitle: 'History stored only on this device',
+            onTap: () => _go(SettingsPage.clipboard),
+            danger: false,
+          ),
+        ]),
+      ),
+      (
+        'Privacy & app',
+        filter(<_RootEntry>[
+          (
+            icon: Icons.privacy_tip_outlined,
+            title: 'Privacy & security',
+            subtitle: 'What never leaves your phone',
+            onTap: () => _go(SettingsPage.privacy),
+            danger: false,
+          ),
+          (
+            icon: Icons.import_export_outlined,
+            title: 'Backup & restore',
+            subtitle: 'Export/import settings JSON (no token)',
+            onTap: () => _showBackupDialog(settings),
+            danger: false,
+          ),
+          (
+            icon: Icons.cleaning_services_outlined,
+            title: 'Reset learned words',
+            subtitle: 'Wipe on-device typing habits',
+            onTap: () async {
+              await widget.onChanged(
+                settings.copyWith(
+                  resetHabitsAtMs: DateTime.now().millisecondsSinceEpoch,
+                ),
+              );
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Learned words scheduled to clear on next keyboard open.',
+                  ),
+                ),
+              );
+            },
+            danger: true,
+          ),
+          (
+            icon: Icons.info_outline,
+            title: 'About',
+            subtitle: 'TypeGenius AI',
+            onTap: () => _go(SettingsPage.about),
+            danger: false,
+          ),
+        ]),
+      ),
+    ];
+
+    final totalVisible = sections.fold<int>(
+      0,
+      (sum, section) => sum + section.$2.length,
     );
 
-    Widget tile(
-      IconData icon,
-      String title,
-      String subtitle,
-      SettingsPage page,
-    ) {
-      return ListTile(
-        leading: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: scheme.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, size: 19, color: scheme.primary),
-        ),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
-        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => _go(page),
-      );
-    }
-
     return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 0),
       children: <Widget>[
-        sectionLabel('KEYBOARD'),
-        Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: <Widget>[
-              tile(
-                Icons.language,
-                'Languages',
-                '${settings.language.label} · ${settings.language.nativeLabel}',
-                SettingsPage.languages,
-              ),
-              const Divider(height: 1, indent: 68),
-              tile(
-                Icons.palette_outlined,
-                'Appearance',
-                'Theme, accent, keyboard height',
-                SettingsPage.appearance,
-              ),
-              const Divider(height: 1, indent: 68),
-              tile(
-                Icons.keyboard_outlined,
-                'Typing',
-                'Suggestions, autocorrect, keys',
-                SettingsPage.typing,
-              ),
-              const Divider(height: 1, indent: 68),
-              tile(
-                Icons.mic_none,
-                'Voice typing',
-                'Bengali · English · Hindi',
-                SettingsPage.voice,
-              ),
-            ],
-          ),
+        SettingsSearchField(
+          query: _query,
+          onChanged: (value) => setState(() => _query = value),
         ),
-        sectionLabel('INTELLIGENCE'),
-        Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: <Widget>[
-              tile(
-                Icons.auto_awesome,
-                'AI settings',
-                settings.hasAiConfig
-                    ? 'Configured · ${settings.effectiveAppId}'
-                    : 'Build-time config · model & tier',
-                SettingsPage.ai,
-              ),
-              const Divider(height: 1, indent: 68),
-              tile(
-                Icons.content_paste_outlined,
-                'Clipboard',
-                'History stored only on this device',
-                SettingsPage.clipboard,
-              ),
-            ],
-          ),
-        ),
-        sectionLabel('PRIVACY & APP'),
-        Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: <Widget>[
-              tile(
-                Icons.privacy_tip_outlined,
-                'Privacy & security',
-                'What never leaves your phone',
-                SettingsPage.privacy,
-              ),
-              const Divider(height: 1, indent: 68),
-              ListTile(
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.import_export_outlined,
-                    size: 20,
-                    color: scheme.onPrimaryContainer,
+        if (query.isNotEmpty && totalVisible == 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+            child: Column(
+              children: <Widget>[
+                Icon(Icons.search_off, size: 42, color: scheme.outline),
+                const SizedBox(height: 14),
+                Text(
+                  'No settings match “$_query”',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Try words like theme, voice, clip or privacy.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
-                title: const Text('Backup & restore'),
-                subtitle: const Text('Export/import settings JSON (no token)'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _showBackupDialog(settings),
-              ),
-              const Divider(height: 1, indent: 68),
-              ListTile(
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.cleaning_services_outlined,
-                    size: 20,
-                    color: scheme.onErrorContainer,
-                  ),
-                ),
-                title: const Text('Reset learned words'),
-                subtitle: const Text('Wipe on-device typing habits'),
-                onTap: () async {
-                  await widget.onChanged(
-                    settings.copyWith(
-                      resetHabitsAtMs: DateTime.now().millisecondsSinceEpoch,
-                    ),
-                  );
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Learned words scheduled to clear on next keyboard open.',
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const Divider(height: 1, indent: 68),
-              tile(
-                Icons.info_outline,
-                'About',
-                'TypeGenius AI',
-                SettingsPage.about,
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        for (final (label, entries) in sections)
+          if (entries.isNotEmpty) ...<Widget>[
+            TgSectionHeader(
+              label,
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+            ),
+            TgSettingsGroup(
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              children: <Widget>[
+                for (final entry in entries)
+                  TgSettingsTile(
+                    icon: entry.icon,
+                    title: entry.title,
+                    subtitle: entry.subtitle,
+                    danger: entry.danger,
+                    onTap: entry.onTap,
+                  ),
+              ],
+            ),
+          ],
       ],
     );
   }

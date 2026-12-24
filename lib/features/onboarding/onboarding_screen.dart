@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/settings/settings_model.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/tg_components.dart';
+import '../../core/widgets/keyboard_preview.dart';
 import '../../platform/ime_bridge.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -70,6 +73,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                   _ThemePage(
                     value: _themeMode,
+                    settings: widget.settings.copyWith(language: _language),
                     onChanged: (v) => setState(() => _themeMode = v),
                   ),
                 ],
@@ -140,46 +144,51 @@ class _WelcomePage extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: scheme.primary.withValues(alpha: 0.28),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 550),
+                  builder: (context, progress, child) => Opacity(
+                    opacity: progress,
+                    child: Transform.translate(
+                      offset: Offset(0, 16 * (1 - progress)),
+                      child: child,
                     ),
                   ),
-                  child: Icon(
-                    Icons.auto_awesome,
-                    size: 46,
-                    color: scheme.primary,
+                  child: TgHeroCard(
+                    child: Column(
+                      children: <Widget>[
+                        const TgIconBadge(icon: Icons.auto_awesome, size: 72),
+                        const SizedBox(height: 18),
+                        Text(
+                          'TypeGenius AI',
+                          style: Theme.of(context).textTheme.headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Your words, every language. A smarter keyboard '
+                          'with AI writing assistance at your fingertips.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        const Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: <Widget>[
+                            Chip(label: Text('English')),
+                            Chip(label: Text('বাংলা')),
+                            Chip(label: Text('हिन्दी')),
+                            Chip(label: Text('AI Magic')),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  'TypeGenius AI',
-                  style: Theme.of(context).textTheme.headlineMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'A fast multilingual keyboard with an AI writing assistant '
-                  'inside — powered by your own AI Key Hub.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
-                ),
-                const SizedBox(height: 20),
-                const Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    Chip(label: Text('English')),
-                    Chip(label: Text('বাংলা')),
-                    Chip(label: Text('हिन्दी')),
-                    Chip(label: Text('AI Magic')),
-                  ],
                 ),
                 const SizedBox(height: 28),
                 Card(
@@ -235,7 +244,7 @@ class _FeatureRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Icon(icon, size: 19, color: scheme.primary),
+          TgIconBadge(icon: icon, color: scheme.primary),
           const SizedBox(width: 12),
           Expanded(child: Text(text, style: const TextStyle(height: 1.35))),
         ],
@@ -305,6 +314,14 @@ class _EnablePageState extends State<_EnablePage> with WidgetsBindingObserver {
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
           ),
           const SizedBox(height: 24),
+          if (_enabled && _selected) ...<Widget>[
+            const TgStatusPill(
+              label: 'All set',
+              color: AppPalette.success,
+              icon: Icons.check_circle,
+            ),
+            const SizedBox(height: 16),
+          ],
           _StepCard(
             step: '1',
             title: 'Turn on TypeGenius AI',
@@ -352,8 +369,18 @@ class _StepCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final badgeColor = done ? const Color(0xFF10B981) : scheme.primary;
-    return Card(
+    final badgeColor = done ? AppPalette.success : scheme.primary;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      decoration: BoxDecoration(
+        color: done
+            ? AppPalette.success.withValues(alpha: 0.08)
+            : scheme.surface,
+        borderRadius: BorderRadius.circular(TgTokens.radiusXl),
+        border: Border.all(
+          color: done ? AppPalette.success : scheme.outlineVariant,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -428,35 +455,98 @@ class _LanguagePage extends StatelessWidget {
             style: TextStyle(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: 20),
-          Card(
-            child: RadioGroup<AppLanguage>(
-              groupValue: value,
-              onChanged: (v) {
-                if (v != null) onChanged(v);
-              },
-              child: Column(
-                children: <Widget>[
-                  for (final language in AppLanguage.values)
-                    RadioListTile<AppLanguage>(
-                      title: Text(
-                        '${language.label} · ${language.nativeLabel}',
-                      ),
-                      subtitle: Text(language.localeTag),
-                      value: language,
+          for (final language in AppLanguage.values) ...<Widget>[
+            Semantics(
+              button: true,
+              selected: value == language,
+              label:
+                  '${language.label}, ${language.nativeLabel}, ${language.localeTag}',
+              child: _ChoiceCard(
+                selected: value == language,
+                onTap: () => onChanged(language),
+                child: Row(
+                  children: <Widget>[
+                    TgIconBadge(
+                      icon: Icons.language,
+                      color: value == language
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
                     ),
-                ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            language.label,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            '${language.nativeLabel} · ${language.localeTag}',
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (value == language)
+                      Icon(Icons.check_circle, color: scheme.primary),
+                  ],
+                ),
               ),
             ),
-          ),
+            const SizedBox(height: 10),
+          ],
         ],
       ),
     );
   }
 }
 
+class _ChoiceCard extends StatelessWidget {
+  const _ChoiceCard({
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? scheme.primary.withValues(alpha: 0.08) : scheme.surface,
+      borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+            border: Border.all(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 class _ThemePage extends StatelessWidget {
-  const _ThemePage({required this.value, required this.onChanged});
+  const _ThemePage({
+    required this.value,
+    required this.settings,
+    required this.onChanged,
+  });
   final ThemeMode value;
+  final SettingsModel settings;
   final ValueChanged<ThemeMode> onChanged;
 
   @override
@@ -479,27 +569,60 @@ class _ThemePage extends StatelessWidget {
             style: TextStyle(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: 20),
-          Card(
-            child: RadioGroup<ThemeMode>(
-              groupValue: value,
-              onChanged: (v) {
-                if (v != null) onChanged(v);
+          for (final mode in ThemeMode.values) ...<Widget>[
+            Semantics(
+              button: true,
+              selected: value == mode,
+              label: switch (mode) {
+                ThemeMode.system => 'System theme',
+                ThemeMode.light => 'Light theme',
+                ThemeMode.dark => 'Dark theme',
               },
-              child: Column(
-                children: <Widget>[
-                  for (final mode in ThemeMode.values)
-                    RadioListTile<ThemeMode>(
-                      title: Text(switch (mode) {
-                        ThemeMode.dark => 'Dark',
-                        ThemeMode.light => 'Light',
-                        ThemeMode.system => 'System default',
-                      }),
-                      value: mode,
+              child: _ChoiceCard(
+                selected: value == mode,
+                onTap: () => onChanged(mode),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        TgIconBadge(
+                          icon: switch (mode) {
+                            ThemeMode.system => Icons.brightness_auto,
+                            ThemeMode.light => Icons.light_mode,
+                            ThemeMode.dark => Icons.dark_mode,
+                          },
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(switch (mode) {
+                            ThemeMode.system => 'System',
+                            ThemeMode.light => 'Light',
+                            ThemeMode.dark => 'Dark',
+                          }, style: Theme.of(context).textTheme.titleMedium),
+                        ),
+                        if (value == mode)
+                          Icon(Icons.check_circle, color: scheme.primary),
+                      ],
                     ),
-                ],
+                    const SizedBox(height: 12),
+                    Semantics(
+                      label: '${mode.name} keyboard preview',
+                      child: KeyboardPreview(
+                        settings: settings,
+                        darkOverride: mode == ThemeMode.system
+                            ? null
+                            : mode == ThemeMode.dark,
+                        scale: 0.78,
+                        showSuggestionStrip: false,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
+            const SizedBox(height: 12),
+          ],
         ],
       ),
     );

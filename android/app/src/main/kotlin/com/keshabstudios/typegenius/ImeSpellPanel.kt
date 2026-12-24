@@ -2,6 +2,7 @@ package com.keshabstudios.typegenius
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.util.TypedValue
@@ -19,8 +20,6 @@ import kotlin.math.min
 /** "বানান ঠিক করো": AI proofreading with red/green underlines, applied only on request. */
 
 private const val SPELL_LIMIT = 2000
-private const val WRONG_COLOR = 0xFFE53935.toInt()
-private const val FIXED_COLOR = 0xFF2E9E4F.toInt()
 
 private const val SPELL_PROMPT = "You are a strict proofreader inside a keyboard. Correct only spelling " +
     "(including Bengali ণত্ব/ষত্ব and হ্রস্ব/দীর্ঘ), grammar, punctuation and words that are wrong for the " +
@@ -120,6 +119,12 @@ private class SpellPanel(private val ime: TypeGeniusIME) {
             setPadding(ime.dp(2f), 0, ime.dp(2f), ime.dp(4f))
         }
         body.addView(statusView)
+        body.addView(TextView(ime).apply {
+            text = "UNDERLINE KEY   •   Original: red   •   Suggested: green"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(palette.secondaryText)
+            setPadding(ime.dp(2f), 0, 0, ime.dp(6f))
+        })
         beforeView = card()
         afterView = card()
         body.addView(beforeView)
@@ -132,7 +137,7 @@ private class SpellPanel(private val ime: TypeGeniusIME) {
         applyButton = button("বসাও") { apply() }
         undoButton = button("Undo") { undo() }
         for (view in listOf(applyButton, undoButton)) {
-            bar.addView(view, LinearLayout.LayoutParams(0, ime.dp(36f), 1f).apply { marginEnd = ime.dp(6f) })
+            bar.addView(view, LinearLayout.LayoutParams(0, ime.dp(44f), 1f).apply { marginEnd = ime.dp(6f) })
             enable(view, false)
         }
         column.addView(bar)
@@ -193,8 +198,8 @@ private class SpellPanel(private val ime: TypeGeniusIME) {
             val kept = index in rejected
             val shown = if (kept) part.old else part.new
             if (part.changed) {
-                beforeMarks.add(Mark(before.length, before.length + part.old.length, WRONG_COLOR, index))
-                val color = if (kept) WRONG_COLOR else FIXED_COLOR
+                beforeMarks.add(Mark(before.length, before.length + part.old.length, Color.RED, index))
+                val color = if (kept) Color.RED else Color.GREEN
                 afterMarks.add(Mark(after.length, after.length + shown.length, color, index))
             }
             before.append(part.old)
@@ -273,7 +278,7 @@ private class SpellPanel(private val ime: TypeGeniusIME) {
         background = KeyboardTheme.statefulRounded(
             ime.palette.specialKeyBg,
             ime.palette.specialKeyPressedBg,
-            ime.dp(8f).toFloat(),
+            ime.dp(18f).toFloat(),
         )
         setOnClickListener {
             ime.feedback(it)

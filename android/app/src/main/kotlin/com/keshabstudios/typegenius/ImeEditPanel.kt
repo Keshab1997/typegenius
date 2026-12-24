@@ -65,7 +65,7 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
             if (editSelectMode) palette.aiAccent else palette.chipBg,
             dp(10f).toFloat(),
         )
-        setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+        setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
         setOnClickListener {
             feedback(it)
             editSelectMode = !editSelectMode
@@ -96,11 +96,11 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
         background = KeyboardTheme.statefulRounded(
             if (accent) palette.aiTintBg else palette.cardBg,
             palette.chipPressedBg,
-            dp(10f).toFloat(),
+            dp(18f).toFloat(),
             palette.dividerColor,
             max(1, dp(0.75f)),
         )
-        layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).apply {
+        layoutParams = LinearLayout.LayoutParams(0, dp(48f), 1f).apply {
             marginStart = dp(3f)
             marginEnd = dp(3f)
         }
@@ -125,6 +125,12 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
     rowTop.addView(editBtn("↑", accent = true) { sendNavKey(KeyEvent.KEYCODE_DPAD_UP) })
     rowTop.addView(editBtn("End") { sendNavKey(KeyEvent.KEYCODE_MOVE_END) })
     rowTop.addView(editBtn("Undo") { sendNavKey(KeyEvent.KEYCODE_Z, withCtrl = true) })
+    body.addView(TextView(this).apply {
+        text = "CURSOR & SELECTION"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextColor(palette.secondaryText)
+        setPadding(dp(4f), 0, 0, dp(6f))
+    })
     body.addView(rowTop)
 
     val rowMid = LinearLayout(this).apply {
@@ -152,6 +158,12 @@ internal fun TypeGeniusIME.buildEditPanel(): View {
     })
     rowAct.addView(editBtn("Paste") {
         currentInputConnection?.performContextMenuAction(android.R.id.paste)
+    })
+    body.addView(TextView(this).apply {
+        text = "TEXT ACTIONS"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextColor(palette.secondaryText)
+        setPadding(dp(4f), dp(8f), 0, dp(6f))
     })
     body.addView(rowAct)
 

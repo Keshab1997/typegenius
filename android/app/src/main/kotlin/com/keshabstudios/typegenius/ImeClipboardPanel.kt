@@ -132,7 +132,7 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
         iconButton(
             icon = KeyboardIcons.trash(palette.secondaryText),
             desc = "Clear unpinned clipboard history",
-            sizeDp = 34f,
+            sizeDp = 44f,
             iconSizePx = dp(18f),
         ) {
             ImePrefs.saveClipboardHistory(ime, emptyList())
@@ -194,9 +194,21 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
         !cfg.clipboardEnabled -> list.addView(
             emptyStateCard("Clipboard history is off. Enable it in TypeGenius Settings → Clipboard."),
         )
-        mergedClips.isEmpty() -> list.addView(emptyStateCard("Nothing copied yet on this device."))
+        mergedClips.isEmpty() -> list.addView(emptyStateCard("Nothing copied yet. Copy text in any app to find it here."))
         else -> {
+            var previousGroup = ""
             for (item in mergedClips.take(20)) {
+                val group = if (item in pinnedClips) "PINNED" else "RECENT"
+                if (group != previousGroup) {
+                    list.addView(TextView(this).apply {
+                        text = group
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(palette.secondaryText)
+                        setPadding(dp(4f), dp(9f), 0, dp(6f))
+                    })
+                    previousGroup = group
+                }
                 val isPinned = item in pinnedClips
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -226,7 +238,8 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                         setTextColor(if (isPinned) palette.aiAccent else palette.secondaryText)
                         gravity = Gravity.CENTER
-                        layoutParams = LinearLayout.LayoutParams(dp(28f), dp(28f)).apply { marginEnd = dp(4f) }
+                        contentDescription = if (isPinned) "Unpin clip" else "Pin clip"
+                        layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { marginEnd = dp(4f) }
                         setOnClickListener {
                             feedback(it)
                             val updated = ImePrefs.loadPinnedClips(ime)
@@ -258,7 +271,7 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
                             palette.iconRippleBg,
                             dp(16f).toFloat(),
                         )
-                        layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f)).apply {
                             marginStart = dp(4f)
                         }
                         setOnClickListener {
@@ -273,6 +286,12 @@ internal fun TypeGeniusIME.buildClipboardPanel(): View {
             }
         }
     }
+    list.addView(TextView(this).apply {
+        text = "Private on your device · Pinned clips stay until removed · Recent clips follow your expiry setting"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextColor(palette.secondaryText)
+        setPadding(dp(4f), dp(10f), dp(4f), dp(8f))
+    })
     scroll.addView(list)
     root.addView(scroll)
     return root

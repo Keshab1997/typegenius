@@ -76,7 +76,7 @@ internal fun TypeGeniusIME.buildEmojiPanel(): View {
     val deleteBtn = iconButton(
         icon = KeyboardIcons.backspace(palette.secondaryText),
         desc = "Backspace",
-        sizeDp = 34f,
+        sizeDp = 44f,
         iconSizePx = dp(20f),
     ) { deleteOnce() }
     root.addView(panelHeader("Emoji", trailing = deleteBtn))
@@ -131,7 +131,7 @@ internal fun TypeGeniusIME.buildEmojiPanel(): View {
                 if (active) palette.aiAccent else palette.chipBg,
                 dp(14f).toFloat(),
             )
-            setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -157,9 +157,20 @@ internal fun TypeGeniusIME.buildEmojiPanel(): View {
     }
     val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val emojis = emojiListForTab(activeEmojiTab)
-    val cellHeight = dp(40f)
+    val cellHeight = dp(46f)
     val isKaomojiTab = emojiSearchQuery.isBlank() && activeEmojiTab == EmojiTab.KAOMOJI
     val cols = if (isKaomojiTab) 4 else 8
+    if (emojis.isEmpty()) {
+        grid.addView(emptyStateCard("No emoji found. Try another category or search chip."))
+    }
+    if (activeEmojiTab == EmojiTab.RECENT && emojiSearchQuery.isBlank() && ImePrefs.recentEmojis(this).isEmpty()) {
+        grid.addView(TextView(this).apply {
+            text = "Recently used emoji will appear here · Try these to start"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(palette.secondaryText)
+            setPadding(dp(8f), dp(4f), dp(8f), dp(8f))
+        })
+    }
     for (rowEmojis in emojis.chunked(cols)) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

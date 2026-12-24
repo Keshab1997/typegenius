@@ -61,7 +61,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
         text = "Reset habits"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setTextColor(palette.secondaryText)
-        background = KeyboardTheme.statefulRounded(palette.chipBg, palette.chipPressedBg, dp(10f).toFloat())
+        background = KeyboardTheme.statefulRounded(palette.chipBg, palette.chipPressedBg, dp(16f).toFloat())
         setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
         setOnClickListener {
             feedback(it)
@@ -87,7 +87,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     if (sensitive) {
-        list.addView(emptyStateCard("Snippets and habit learning are off in password fields."))
+        list.addView(emptyStateCard("Snippets are unavailable in password fields to protect your privacy."))
         scroll.addView(list)
         root.addView(scroll)
         return root
@@ -100,7 +100,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
         typeface = suggestionPrimaryFont
         setTextColor(palette.aiAccent)
         gravity = Gravity.CENTER
-        background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(10f).toFloat())
+        background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(16f).toFloat())
         setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -139,6 +139,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
 
     val pinned = ImePrefs.loadSnippets(this)
     val merged = (pinned + habits.topShortcuts(languageCode, appContext)).distinct()
+    if (merged.isEmpty()) list.addView(emptyStateCard("No snippets yet. Copy text and tap Pin above to save a reusable phrase."))
     for (item in merged.take(18)) {
         val isPinned = item in pinned
         val card = LinearLayout(this).apply {
@@ -147,7 +148,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
             background = KeyboardTheme.statefulRounded(
                 palette.cardBg,
                 palette.chipPressedBg,
-                dp(10f).toFloat(),
+                dp(16f).toFloat(),
                 palette.dividerColor,
                 max(1, dp(0.75f)),
             )
@@ -187,7 +188,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
                     gravity = Gravity.CENTER
                     contentDescription = "Delete snippet"
                     background = KeyboardTheme.statefulRounded(Color.TRANSPARENT, palette.iconRippleBg, dp(16f).toFloat())
-                    layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f))
+                    layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f))
                     setOnClickListener {
                         feedback(it)
                         val updated = pinned.filterNot { entry -> entry == item }
@@ -221,7 +222,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
         typeface = suggestionPrimaryFont
         setTextColor(palette.aiAccent)
         gravity = Gravity.CENTER
-        background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(10f).toFloat())
+        background = KeyboardTheme.statefulRounded(palette.aiTintBg, palette.chipPressedBg, dp(16f).toFloat())
         setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -259,7 +260,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
             background = KeyboardTheme.statefulRounded(
                 palette.cardBg,
                 palette.chipPressedBg,
-                dp(10f).toFloat(),
+                dp(16f).toFloat(),
                 palette.dividerColor,
                 max(1, dp(0.75f)),
             )
@@ -293,7 +294,7 @@ internal fun TypeGeniusIME.buildSnippetsPanel(): View {
                     setTextColor(palette.secondaryText)
                     gravity = Gravity.CENTER
                     contentDescription = "Delete macro"
-                    layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f))
+                    layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f))
                     setOnClickListener {
                         feedback(it)
                         customMacros.remove(macro)

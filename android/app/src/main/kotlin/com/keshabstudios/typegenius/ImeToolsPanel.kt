@@ -73,11 +73,11 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
         background = KeyboardTheme.statefulRounded(
             if (active) palette.aiAccent else palette.cardBg,
             palette.chipPressedBg,
-            dp(12f).toFloat(),
+            dp(18f).toFloat(),
             if (active) palette.aiAccent else palette.dividerColor,
             max(1, dp(0.75f)),
         )
-        setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+        setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -138,7 +138,7 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                         background = KeyboardTheme.statefulRounded(
                             palette.aiTintBg,
                             palette.chipPressedBg,
-                            dp(12f).toFloat(),
+                            dp(18f).toFloat(),
                         )
                         setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
                         layoutParams = LinearLayout.LayoutParams(
@@ -173,8 +173,8 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = suggestionPrimaryFont
                 setTextColor(palette.aiAccent)
-                background = KeyboardTheme.roundedRect(palette.aiTintBg, dp(12f).toFloat())
-                setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                background = KeyboardTheme.roundedRect(palette.aiTintBg, dp(18f).toFloat())
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -194,11 +194,11 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                     background = KeyboardTheme.statefulRounded(
                         palette.cardBg,
                         palette.chipPressedBg,
-                        dp(12f).toFloat(),
+                        dp(18f).toFloat(),
                         palette.dividerColor,
                         max(1, dp(0.75f)),
                     )
-                    setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                    setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -352,7 +352,7 @@ internal fun TypeGeniusIME.openMorePanel(animate: Boolean = true) {
                     background = KeyboardTheme.statefulRounded(
                         palette.cardBg,
                         palette.chipPressedBg,
-                        dp(12f).toFloat(),
+                        dp(18f).toFloat(),
                     )
                     setPadding(dp(6f), dp(10f), dp(6f), dp(10f))
                     layoutParams = LinearLayout.LayoutParams(0, dp(76f), 1f).apply {

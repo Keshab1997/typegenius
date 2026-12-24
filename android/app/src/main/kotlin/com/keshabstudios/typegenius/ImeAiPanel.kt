@@ -164,14 +164,14 @@ internal fun TypeGeniusIME.openAiPanel(animate: Boolean = true) {
                     background = KeyboardTheme.statefulRounded(
                         palette.chipBg,
                         palette.aiTintPressedBg,
-                        dp(15f).toFloat(),
+                        dp(22f).toFloat(),
                         palette.dividerColor,
                         max(1, dp(0.75f)),
                     )
                     alpha = if (sensitive) 0.45f else 1f
                     isEnabled = !sensitive
                     setPadding(dp(12f), 0, dp(12f), 0)
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(33f))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44f))
                         .apply { marginEnd = dp(6f) }
                     setOnClickListener {
                         feedback(it)
@@ -266,7 +266,7 @@ internal fun TypeGeniusIME.openAiPanel(animate: Boolean = true) {
         hint = if (sensitive) {
             "AI unavailable in password fields."
         } else {
-            "Tap any action above to preview your AI result here."
+            "Your result appears here. Review it before replacing or inserting."
         }
         setHintTextColor(palette.secondaryText)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -317,9 +317,9 @@ internal fun TypeGeniusIME.openAiPanel(animate: Boolean = true) {
             background = KeyboardTheme.statefulRounded(
                 if (primary) palette.enterKeyBg else palette.specialKeyBg,
                 if (primary) palette.enterKeyPressedBg else palette.specialKeyPressedBg,
-                dp(8f).toFloat(),
+                dp(16f).toFloat(),
             )
-            layoutParams = LinearLayout.LayoutParams(0, dp(34f), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply {
                 marginEnd = if (label == "Undo") 0 else dp(5f)
             }
             setOnClickListener {

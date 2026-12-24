@@ -151,36 +151,9 @@ internal fun TypeGeniusIME.buildKeyboardPanel(): View {
         }
     }
 
-    // One-handed mode: dock slim Flip (⇄) + Full Width (⤢) controls opposite the thumb side.
-    val dockWidth = (metrics.screenWidthPx - metrics.contentWidthPx).coerceAtLeast(dp(36f))
-    val dock = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        setBackgroundColor(palette.keyboardBg)
-        layoutParams = LinearLayout.LayoutParams(dockWidth, metrics.keyAreaHeightPx)
-    }
-    fun dockBtn(label: String, desc: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-        setTextColor(palette.secondaryText)
-        gravity = Gravity.CENTER
-        contentDescription = desc
-        background = KeyboardTheme.statefulRounded(palette.cardBg, palette.chipPressedBg, dp(16f).toFloat())
-        layoutParams = LinearLayout.LayoutParams(kotlin.math.min(dp(40f), dockWidth - dp(8f)), dp(44f)).apply {
-            topMargin = dp(8f)
-            bottomMargin = dp(8f)
-        }
-        setOnClickListener {
-            feedback(it)
-            onClick()
-        }
-    }
-    dock.addView(dockBtn("⤢", "Full width keyboard") { applyOneHandedMode(OneHandedMode.OFF) })
-    dock.addView(
-        dockBtn(if (oneHandedMode == OneHandedMode.LEFT) "→" else "←", "Switch hand side") {
-            applyOneHandedMode(if (oneHandedMode == OneHandedMode.LEFT) OneHandedMode.RIGHT else OneHandedMode.LEFT)
-        },
-    )
+    // One-handed mode: a slim side rail opposite the thumb side carrying
+    // Expand (full width), Swap side and cursor controls.
+    val rail = buildOneHandedRail(useOneHanded, oneHandedMode, metrics)
     return LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setBackgroundColor(palette.keyboardBg)
@@ -190,10 +163,187 @@ internal fun TypeGeniusIME.buildKeyboardPanel(): View {
         )
         if (oneHandedMode == OneHandedMode.LEFT) {
             addView(glideHost)
-            addView(dock)
+            addView(rail)
         } else {
-            addView(dock)
+            addView(rail)
             addView(glideHost)
+        }
+    }
+}
+
+/** Minimum accessible touch target, in dp. */
+private const val RAIL_MIN_TARGET_DP = 44f
+
+/** Widest a single rail button may grow, in dp. */
+private const val RAIL_MAX_BUTTON_DP = 56f
+
+/** Hairline separator thickness, in dp. */
+private const val RAIL_HAIRLINE_DP = 1f
+
+/**
+ * Builds the one-handed side rail.
+ *
+ * Layout (top to bottom): Expand keyboard / Swap side, then a hairline, then
+ * cursor-left and cursor-right when the rail is wide enough to host four
+ * comfortably sized targets. Every control is at least 44x44dp, the rail never
+ * gets narrower than one full target (so landscape and 320dp screens stay
+ * usable), and all colours come from [KeyboardTheme] tokens.
+ */
+private fun TypeGeniusIME.buildOneHandedRail(
+    useOneHanded: Boolean,
+    mode: OneHandedMode,
+    metrics: KeyboardMetrics,
+): View {
+    val palette = palette
+    val density = metrics.density
+    val gapPx = dp(4f)
+
+    // Space left over beside the keyboard. On very narrow screens fall back to
+    // the minimum target width so the controls never shrink below 44dp.
+    val available = (metrics.screenWidthPx - metrics.contentWidthPx).coerceAtLeast(dp(RAIL_MIN_TARGET_DP))
+    // Never let the rail eat more than ~34% of the screen: the keys matter more.
+    val maxRail = (metrics.screenWidthPx * 0.34f).roundToInt().coerceAtLeast(dp(RAIL_MIN_TARGET_DP))
+    val railWidth = available.coerceAtMost(maxRail)
+
+    val buttonW = railWidth
+        .minus(dp(8f))
+        .coerceIn(dp(RAIL_MIN_TARGET_DP), dp(RAIL_MAX_BUTTON_DP))
+        .coerceAtMost(railWidth)
+    val buttonH = dp(RAIL_MIN_TARGET_DP)
+
+    val isLeft = mode == OneHandedMode.LEFT
+    val rail = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setBackgroundColor(palette.keyboardBg)
+        layoutParams = LinearLayout.LayoutParams(railWidth, metrics.keyAreaHeightPx)
+        val padV = dp(6f)
+        setPadding(0, padV, 0, padV)
+    }
+
+    /** One rail control: 44dp minimum, crisp pill, token colours, a11y label. */
+    fun railButton(
+        glyph: String,
+        desc: String,
+        emphasized: Boolean,
+        onClick: () -> Unit,
+    ): TextView = TextView(this).apply {
+        text = glyph
+        contentDescription = desc
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextColor(if (emphasized) palette.aiAccentText else palette.secondaryText)
+        isClickable = true
+        isFocusable = false
+        isHapticFeedbackEnabled = false
+        background = KeyboardTheme.statefulRounded(
+            if (emphasized) palette.aiTintBg else palette.cardBg,
+            if (emphasized) palette.aiTintPressedBg else palette.chipPressedBg,
+            dp(14f).toFloat(),
+            if (emphasized) palette.aiAccentText else palette.dividerColor,
+            max(1, dp(RAIL_HAIRLINE_DP)),
+        )
+        minWidth = dp(RAIL_MIN_TARGET_DP)
+        minHeight = dp(RAIL_MIN_TARGET_DP)
+        layoutParams = LinearLayout.LayoutParams(buttonW, buttonH).apply {
+            topMargin = gapPx
+            bottomMargin = gapPx
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        setOnClickListener {
+            feedback(it)
+            onClick()
+        }
+    }
+
+    // Expand: leave one-handed mode and return to the full-width keyboard.
+    rail.addView(
+        railButton(
+            glyph = "⤢",
+            desc = "Full width keyboard",
+            emphasized = false,
+        ) { applyOneHandedMode(OneHandedMode.OFF) },
+    )
+    // Swap: move the whole keyboard to the other thumb.
+    rail.addView(
+        railButton(
+            glyph = if (isLeft) "→" else "←",
+            desc = if (isLeft) "Move keyboard to the right" else "Move keyboard to the left",
+            emphasized = true,
+        ) {
+            applyOneHandedMode(if (isLeft) OneHandedMode.RIGHT else OneHandedMode.LEFT)
+        },
+    )
+
+    // Cursor keys: only when the rail is genuinely wide enough for four 44dp
+    // targets, so landscape / narrow screens keep a clean two-button rail.
+    val fitsCursorKeys = railWidth >= dp(RAIL_MIN_TARGET_DP + 8f) &&
+        metrics.keyAreaHeightPx >= (buttonH * 4) + dp(28f)
+    if (fitsCursorKeys) {
+        rail.addView(
+            View(this).apply {
+                setBackgroundColor(palette.dividerColor)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(
+                    (buttonW * 0.5f).roundToInt().coerceAtLeast(1),
+                    max(1, dp(RAIL_HAIRLINE_DP)),
+                ).apply {
+                    topMargin = gapPx
+                    bottomMargin = gapPx
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            },
+        )
+        val cursorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        cursorRow.addView(
+            railButton(
+                glyph = "‹",
+                desc = "Move cursor left",
+                emphasized = false,
+            ) { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)) },
+        )
+        cursorRow.addView(
+            railButton(
+                glyph = "›",
+                desc = "Move cursor right",
+                emphasized = false,
+            ) { currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)) },
+        )
+        rail.addView(cursorRow)
+    }
+
+    // Crisp visual separation between the keyboard and the rail: a hairline on
+    // the edge that touches the keys.
+    val hairline = View(this).apply {
+        setBackgroundColor(palette.dividerColor)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LinearLayout.LayoutParams(
+            max(1, dp(RAIL_HAIRLINE_DP)),
+            (metrics.keyAreaHeightPx - dp(16f)).coerceAtLeast(1),
+        ).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }
+    }
+    return LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        setBackgroundColor(palette.keyboardBg)
+        layoutParams = LinearLayout.LayoutParams(railWidth, metrics.keyAreaHeightPx)
+        if (isLeft) {
+            // Rail sits to the right of the keyboard -> hairline on its left edge.
+            addView(hairline)
+            addView(rail, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        } else {
+            addView(rail, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            addView(hairline)
         }
     }
 }

@@ -2,6 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/settings/settings_model.dart';
 
+/// Locale the keyboard passes to speech recognition (mirrors the Kotlin side).
+String voiceLocaleTag(AppLanguage language) => switch (language) {
+  AppLanguage.english => 'en-IN',
+  AppLanguage.bengali => 'bn-IN',
+  AppLanguage.hindi => 'hi-IN',
+};
+
 class VoiceSettingsPage extends StatelessWidget {
   const VoiceSettingsPage({
     super.key,
@@ -35,7 +42,7 @@ class VoiceSettingsPage extends StatelessWidget {
             leading: Icon(Icons.mic_none, color: scheme.primary),
             title: const Text('Speech language'),
             subtitle: Text(
-              '${settings.language.label} (${settings.language.localeTag}) — follows the keyboard language',
+              '${settings.language.label} (${voiceLocaleTag(settings.language)}) — follows the keyboard language',
             ),
           ),
         ),

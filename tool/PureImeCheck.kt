@@ -1,5 +1,6 @@
 import com.keshabstudios.typegenius.VoiceDictation
 import com.keshabstudios.typegenius.EmojiCatalog
+import com.keshabstudios.typegenius.SpellDiff
 import com.keshabstudios.typegenius.FrequencyDictionary
 import com.keshabstudios.typegenius.RecentList
 import com.keshabstudios.typegenius.SmartUtilitiesEngine
@@ -96,6 +97,17 @@ fun main() {
     check(punct("এক নতুন লাইন দুই") == "এক\nদুই", "BN newline")
     check(punct("দাম কমান") == "দাম কমান", "partial word untouched")
     check(punct("क्या प्रश्नवाचक चिह्न") == "क्या?", "HI question")
+
+    // 11. Spelling diff
+    val before = "আমি আজ বারি জাব না, কারন"
+    val after = "আমি আজ বাড়ি যাব না, কারণ।"
+    val parts = SpellDiff.diff(before, after)
+    val changes = parts.filter { it.changed }.map { it.old to it.new }
+    check(changes == listOf("বারি" to "বাড়ি", "জাব" to "যাব", "কারন" to "কারণ।"), "spell changes: $changes")
+    check(SpellDiff.result(parts, emptySet()) == after, "spell apply")
+    check(SpellDiff.result(parts, parts.indices.toSet()) == before, "spell reject all")
+    check(SpellDiff.diff("করে ছি", "করেছি").filter { it.changed }.size == 1, "joined word is one change")
+    check(SpellDiff.diff("ঠিক আছে", "ঠিক আছে").none { it.changed }, "no change")
 
     println("PURE_IME_CHECK=OK")
 }

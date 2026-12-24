@@ -114,6 +114,8 @@ internal fun TypeGeniusIME.buildToolbarStrip(): FrameLayout {
     aiToolbarIcon = aiBtn
     expanded.addView(aiBtn)
     expanded.addView(horizontalGap(4f))
+    expanded.addView(spellButton())
+    expanded.addView(horizontalGap(4f))
 
     val emojiBtn = iconButton(KeyboardIcons.emoji(palette.secondaryText), "Emoji") { openEmojiPanel() }
     emojiToolbarIcon = emojiBtn
@@ -271,6 +273,9 @@ internal fun TypeGeniusIME.buildToolbarStrip(): FrameLayout {
 
     suggestionSlotsContainer = slots
     suggestionRow.addView(slots)
+
+    suggestionRow.addView(spellButton())
+    suggestionRow.addView(horizontalGap(2f))
 
     val micCompact = iconButton(
         icon = KeyboardIcons.mic(palette.secondaryText),

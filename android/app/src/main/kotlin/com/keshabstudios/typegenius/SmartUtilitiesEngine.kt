@@ -262,6 +262,55 @@ object VoiceDictation {
     }
 }
 
+/** Word-level comparison of the user's text with its proofread version. */
+object SpellDiff {
+    data class Part(val old: String, val new: String) {
+        val changed: Boolean get() = old != new
+    }
+
+    private val TOKEN = Regex("""\s+|[\p{L}\p{M}\p{N}\u200C\u200D]+|[^\s]""")
+
+    fun diff(original: String, corrected: String): List<Part> {
+        val a = TOKEN.findAll(original).map { it.value }.toList()
+        val b = TOKEN.findAll(corrected).map { it.value }.toList()
+        // Longest common subsequence, filled from the end.
+        val common = Array(a.size + 1) { IntArray(b.size + 1) }
+        for (i in a.indices.reversed()) {
+            for (j in b.indices.reversed()) {
+                common[i][j] = if (a[i] == b[j]) common[i + 1][j + 1] + 1 else maxOf(common[i + 1][j], common[i][j + 1])
+            }
+        }
+        val parts = mutableListOf<Part>()
+        val old = StringBuilder()
+        val new = StringBuilder()
+        fun flush() {
+            if (old.isNotEmpty() || new.isNotEmpty()) parts.add(Part(old.toString(), new.toString()))
+            old.clear()
+            new.clear()
+        }
+        var i = 0
+        var j = 0
+        while (i < a.size || j < b.size) {
+            if (i < a.size && j < b.size && a[i] == b[j]) {
+                flush()
+                parts.add(Part(a[i], b[j]))
+                i++
+                j++
+            } else if (j >= b.size || (i < a.size && common[i + 1][j] >= common[i][j + 1])) {
+                old.append(a[i++])
+            } else {
+                new.append(b[j++])
+            }
+        }
+        flush()
+        return parts
+    }
+
+    /** Corrected text, keeping the original wording for every [rejected] part. */
+    fun result(parts: List<Part>, rejected: Set<Int>): String =
+        parts.indices.joinToString("") { if (it in rejected) parts[it].old else parts[it].new }
+}
+
 /** Offline word list in most-frequent-first order with fast prefix and typo lookup. */
 class FrequencyDictionary(words: List<String>) {
     private val byRank: List<String> = words.filter { it.isNotBlank() }.distinct()

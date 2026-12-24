@@ -70,3 +70,9 @@ AI Key Hub.
 
 Maintained by Keshab Studios (`com.keshabstudios.typegenius`).
 Questions: see the repository's main README / issues.
+
+## Spelling check
+
+Tapping the অ✓ key sends the selected text (or up to 2000 characters before
+the cursor) to your AI Key Hub. Nothing is sent without that tap, and it is off
+in password fields.

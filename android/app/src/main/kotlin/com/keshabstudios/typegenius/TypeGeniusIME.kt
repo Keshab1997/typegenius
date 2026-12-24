@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
  * and keeps all typing, transliteration, suggestion, AI Key Hub, clipboard,
  * voice, and privacy behaviors intact.
  */
-internal enum class PanelKind { KEYBOARD, EMOJI, CLIPBOARD, AI, MORE, SNIPPETS, EDIT, VOICE }
+internal enum class PanelKind { KEYBOARD, EMOJI, CLIPBOARD, AI, MORE, SNIPPETS, EDIT, VOICE, SPELL }
 internal enum class EmojiTab(val label: String) {
     RECENT("Recent"),
     SMILEYS("Faces"),
@@ -224,6 +224,8 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             voice.stop()
             if (currentKind == PanelKind.VOICE) showKeyboard()
         }
+        // A spelling result must never be applied to another field.
+        if (!restarting && currentKind == PanelKind.SPELL) showKeyboard()
         val inputClass = (attribute?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         numpadMode = inputClass == InputType.TYPE_CLASS_NUMBER ||
             inputClass == InputType.TYPE_CLASS_PHONE ||
@@ -279,7 +281,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             PanelKind.AI -> openAiPanel(animate = false)
             PanelKind.MORE -> openMorePanel(animate = false)
             PanelKind.SNIPPETS -> openSnippetsPanel(animate = false)
-            PanelKind.VOICE -> showKeyboard()
+            PanelKind.VOICE, PanelKind.SPELL -> showKeyboard()
             PanelKind.EDIT -> openEditPanel(animate = false)
         }
     }
@@ -690,7 +692,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         if (kind != PanelKind.VOICE) voice.stop()
         currentKind = kind
         syncToolbarActiveHighlights()
-        val targetHeight = if (kind == PanelKind.AI) {
+        val targetHeight = if (kind == PanelKind.AI || kind == PanelKind.SPELL) {
             // Keep AI Magic comfortable while staying anchored to the keyboard footprint.
             max(metrics.keyAreaHeightPx, (metrics.screenHeightPx * 0.36f).roundToInt().coerceAtMost(dp(340f)))
         } else {

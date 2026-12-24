@@ -96088,7 +96088,7 @@ $1(a){return a.a.toLowerCase()===this.a.a.toLowerCase()},
 $S:579}
 A.PX.prototype={
 K(a){var s=null,r=A.u(a).ax,q=r.rx,p=this.c.a
-return A.l_(A.b([A.cU(new A.bi(B.bJ,A.aC("Voice typing uses Android's built-in speech recognition and works without AI Key Hub. Microphone permission is asked only when you tap the mic key \u2014 nothing is recorded in the background.",s,s,s,A.cL(s,s,q==null?r.k3:q,s,s,s,s,s,s,s,s,s,s,s,s,s,1.4,!0,s,s,s,s,s,s,s,s),s,s),s),s),B.bt,A.cU(A.jC(!1,s,s,s,!0,s,s,s,!0,s,A.fj(B.m8,r.b,s,s),s,s,s,s,s,!1,s,s,s,s,A.aC(p.d+" ("+A.aYt(p)+") \u2014 follows the keyboard language",s,s,s,s,s,s),s,B.Z4,s,s,s),s),B.cA,A.aza(B.IV,B.ZK,new A.akj(this,a))],t.p),B.bJ)}}
+return A.l_(A.b([A.cU(new A.bi(B.bJ,A.aC("Voice typing uses Android's built-in speech recognition and works without AI Key Hub. Microphone permission is asked only when you tap the mic key \u2014 nothing is recorded in the background.\n\nFor the best Bengali typing, turn on \u201cGoogle Voice Typing\u201d in Android keyboard settings. The mic key then opens it and returns here when you finish.",s,s,s,A.cL(s,s,q==null?r.k3:q,s,s,s,s,s,s,s,s,s,s,s,s,s,1.4,!0,s,s,s,s,s,s,s,s),s,s),s),s),B.bt,A.cU(A.jC(!1,s,s,s,!0,s,s,s,!0,s,A.fj(B.m8,r.b,s,s),s,s,s,s,s,!1,s,s,s,s,A.aC(p.d+" ("+A.aYt(p)+") \u2014 follows the keyboard language",s,s,s,s,s,s),s,B.Z4,s,s,s),s),B.cA,A.aza(B.IV,B.ZK,new A.akj(this,a))],t.p),B.bJ)}}
 A.akj.prototype={
 $0(){var s=0,r=A.P(t.H),q,p=this,o,n
 var $async$$0=A.Q(function(a,b){if(a===1)return A.M(b,r)

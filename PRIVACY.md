@@ -45,7 +45,8 @@ when you tap the mic key or the button in Settings → Voice typing, with an
 explanation. Audio handling after that follows your device maker's speech
 service settings (typically Google's). While the voice panel is open the keyboard keeps listening (preferring
 Google's speech service when installed, which may process audio online); it
-stops when you pause it, leave the panel or hide the keyboard. Voice typing works independently of
+stops when you pause it, leave the panel or hide the keyboard. If Google Voice Typing is enabled on the device, the mic key switches to that
+keyboard and Google's privacy terms apply to what you dictate. Voice typing works independently of
 AI Key Hub.
 
 ## Local data on this device

@@ -88,5 +88,14 @@ fun main() {
     val recents = RecentList.push(listOf("b", "a"), "a", 2)
     check(RecentList.parse(RecentList.serialize(recents)) == listOf("a", "b"), "recent order: $recents")
 
+    // 10. Spoken Bengali / Hindi punctuation, whole words only
+    fun punct(text: String) = SmartUtilitiesEngine.applyVoicePunctuation(text)
+    check(punct("হ্যাঁ কমা আমি আসছি দাঁড়ি") == "হ্যাঁ, আমি আসছি।", "BN comma: ${punct("হ্যাঁ কমা আমি আসছি দাঁড়ি")}")
+    check(punct("কেমন আছো প্রশ্নবোধক চিহ্ন") == "কেমন আছো?", "BN question")
+    check(punct("বাহ বিস্ময়সূচক চিহ্ন") == "বাহ!", "BN exclamation")
+    check(punct("এক নতুন লাইন দুই") == "এক\nদুই", "BN newline")
+    check(punct("দাম কমান") == "দাম কমান", "partial word untouched")
+    check(punct("क्या प्रश्नवाचक चिह्न") == "क्या?", "HI question")
+
     println("PURE_IME_CHECK=OK")
 }

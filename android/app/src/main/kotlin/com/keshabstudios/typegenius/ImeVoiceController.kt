@@ -2,6 +2,7 @@ package com.keshabstudios.typegenius
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -18,6 +19,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -37,6 +39,8 @@ internal fun TypeGeniusIME.startVoice() {
         showKeyboard()
         return
     }
+    // Google's own voice typing is the closest match to Gboard; our panel is the fallback.
+    if (switchToGoogleVoiceTyping()) return
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
         startActivity(
             Intent().setClass(this, MainActivity::class.java)
@@ -52,6 +56,35 @@ internal fun TypeGeniusIME.startVoice() {
     currentWord.clear()
     showPanel(voice.buildPanel(), PanelKind.VOICE)
     voice.start()
+}
+
+private val GOOGLE_VOICE_PACKAGES = listOf("com.google.android.tts", "com.google.android.googlequicksearchbox")
+
+/** Hands over to the enabled Google voice keyboard, which returns here by itself when done. */
+private fun TypeGeniusIME.switchToGoogleVoiceTyping(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+    return try {
+        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        for (pkg in GOOGLE_VOICE_PACKAGES) {
+            for (method in manager.enabledInputMethodList.filter { it.packageName == pkg }) {
+                val subtype = manager.getEnabledInputMethodSubtypeList(method, true)
+                    .firstOrNull { it.mode == "voice" }
+                    // Auxiliary voice subtypes are not always listed as enabled.
+                    ?: (0 until method.subtypeCount).map { method.getSubtypeAt(it) }
+                        .firstOrNull { it.mode == "voice" }
+                    ?: continue
+                flushTransliteration()
+                currentInputConnection?.finishComposingText()
+                composingActive = false
+                currentWord.clear()
+                switchInputMethod(method.id, subtype)
+                return true
+            }
+        }
+        false
+    } catch (_: Exception) {
+        false
+    }
 }
 
 /** Continuous dictation session plus its in-keyboard panel. Main thread only. */

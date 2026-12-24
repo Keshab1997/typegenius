@@ -53,6 +53,10 @@
     </application>
     <!-- Package visibility queries for Android 11+ (API 30+) -->
     <queries>
+        <!-- Find Google voice typing so the mic key can hand over to it -->
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

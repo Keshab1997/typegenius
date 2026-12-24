@@ -31,7 +31,10 @@ class VoiceSettingsPage extends StatelessWidget {
             child: Text(
               'Voice typing uses Android\'s built-in speech recognition and '
               'works without AI Key Hub. Microphone permission is asked only '
-              'when you tap the mic key — nothing is recorded in the background.',
+              'when you tap the mic key — nothing is recorded in the background.\n\n'
+              'For the best Bengali typing, turn on “Google Voice Typing” in '
+              'Android keyboard settings. The mic key then opens it and '
+              'returns here when you finish.',
               style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
             ),
           ),

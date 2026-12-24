@@ -194,13 +194,20 @@ object SmartUtilitiesEngine {
 
     // --------------------------------------------------------- Voice Punctuation Commands
 
+    /** Whole-word match that also works for Bengali and Devanagari vowel signs. */
+    private fun spoken(words: String) =
+        Regex("""\s*(?<![\p{L}\p{M}])(?:$words)(?![\p{L}\p{M}])""", RegexOption.IGNORE_CASE)
+
     private val VOICE_PUNCT_RULES = listOf(
-        Regex("""\s*\b(full stop|period)\b""", RegexOption.IGNORE_CASE) to ".",
-        Regex("""\s*\bquestion mark\b""", RegexOption.IGNORE_CASE) to "?",
-        Regex("""\s*\bexclamation mark\b""", RegexOption.IGNORE_CASE) to "!",
-        Regex("""\s*\bcomma\b""", RegexOption.IGNORE_CASE) to ",",
-        Regex("""\s*\b(new line|newline)\b""", RegexOption.IGNORE_CASE) to "\n",
-        Regex("""\s*(দাড়ি|দাড়ি|dari|पूर्णविराम|purnaviram)""", RegexOption.IGNORE_CASE) to "।",
+        spoken("""full stop|period""") to ".",
+        spoken("""question mark|প্রশ্নবোধক(?: চিহ্ন)?|प्रश्नवाचक(?: चिह्न| चिन्ह)?""") to "?",
+        spoken(
+            """exclamation (?:mark|point)|বিস্ম(?:\u09DF|\u09AF\u09BC)(?:সূচক|বোধক)(?: চিহ্ন)?|विस्मयादिबोधक(?: चिह्न| चिन्ह)?""",
+        ) to "!",
+        spoken("""comma|কমা|कॉमा|अल्पविराम""") to ",",
+        spoken("""দা\u0981?(?:\u09DC|\u09A1\u09BC)ি|dari|पूर्णविराम|पूर्ण विराम|purnaviram""") to "।",
+        // New line also swallows the space that follows it.
+        Regex("""\s*(?<![\p{L}\p{M}])(?:new ?line|নতুন লাইন|নিউ লাইন|नई लाइन|नयी लाइन)(?![\p{L}\p{M}]) *""", RegexOption.IGNORE_CASE) to "\n",
     )
 
     fun applyVoicePunctuation(rawTranscript: String): String {

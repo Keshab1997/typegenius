@@ -96965,7 +96965,7 @@ s=this.c
 if(s===408||s===429)return!0
 return s>=500},
 gazT(){var s,r=this.a
-A:{if("AUTH_MISSING"===r||"AUTH_FAILED"===r||"invalid_api_key"===r||"missing_api_key"===r){s="AI Hub rejected the App ID / token. Check AI settings."
+A:{if("AUTH_MISSING"===r||"AUTH_FAILED"===r||"invalid_api_key"===r||"missing_api_key"===r){s="AI Hub rejected this build's credentials. Rebuild with a valid AI_HUB_APP_TOKEN."
 break A}if("APP_DISABLED"===r||"app_disabled"===r){s="This Connected App is paused in AI Key Hub."
 break A}if("APP_QUOTA_EXCEEDED"===r||"app_quota_exceeded"===r){s="Daily AI quota reached. Try again tomorrow."
 break A}if("TIMEOUT"===r){s="AI Hub did not respond in time. Check your connection."

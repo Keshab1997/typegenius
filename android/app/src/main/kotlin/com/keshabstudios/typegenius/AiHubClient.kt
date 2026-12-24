@@ -11,7 +11,7 @@ class AiHubException(val code: String, message: String) : Exception(message) {
     val userMessage: String
         get() = when (code) {
             "AUTH_MISSING", "AUTH_FAILED" ->
-                "AI Hub rejected the App ID / token. Check TypeGenius AI settings."
+                "AI Hub rejected this build's credentials. Rebuild with a valid AI_HUB_APP_TOKEN."
             "APP_DISABLED" -> "This Connected App is paused in AI Key Hub."
             "APP_QUOTA_EXCEEDED" -> "Daily AI quota reached. Try again tomorrow."
             "TIMEOUT" -> "AI Hub did not respond in time. Check your connection."
@@ -53,6 +53,14 @@ class AiHubClient(private val settings: ImeSettings) {
             } catch (e: AiHubException) {
                 lastError = e
                 if (!e.isRetryable) throw e
+                if (attempt == 1) {
+                    try {
+                        Thread.sleep(300L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw e
+                    }
+                }
             }
         }
         throw lastError ?: AiHubException("NETWORK_ERROR", "AI request failed.")
@@ -81,10 +89,25 @@ class AiHubClient(private val settings: ImeSettings) {
             body.put("provider", settings.provider)
         }
 
-        val connection = (URL(endpoint()).openConnection() as HttpURLConnection).apply {
+        val url = try {
+            URL(endpoint()).takeIf { it.protocol.equals("https", ignoreCase = true) ||
+                it.protocol.equals("http", ignoreCase = true) }
+                ?.takeIf { it.host.isNotBlank() }
+                ?: throw AiHubException("INVALID_CONFIG", "AI Hub URL must be an HTTP(S) address.")
+        } catch (e: AiHubException) {
+            throw e
+        } catch (_: Exception) {
+            throw AiHubException("INVALID_CONFIG", "AI Hub URL must be an HTTP(S) address.")
+        }
+        val connection = try {
+            url.openConnection() as HttpURLConnection
+        } catch (_: Exception) {
+            throw AiHubException("NETWORK_ERROR", "Could not reach AI Hub.")
+        }
+        connection.apply {
             requestMethod = "POST"
-            connectTimeout = 40_000
-            readTimeout = 40_000
+            connectTimeout = 12_000
+            readTimeout = 35_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("x-app-id", settings.appId.trim())
@@ -98,11 +121,11 @@ class AiHubClient(private val settings: ImeSettings) {
             if (status !in 200..299) throw failureFrom(status, text)
             return parseSuccess(text)
         } catch (e: SocketTimeoutException) {
-            throw AiHubException("TIMEOUT", "AI Hub did not respond within 40s.")
+            throw AiHubException("TIMEOUT", "AI Hub did not respond in time.")
         } catch (e: AiHubException) {
             throw e
         } catch (e: IOException) {
-            throw AiHubException("NETWORK_ERROR", "Could not reach AI Hub: ${e.message}")
+            throw AiHubException("NETWORK_ERROR", "Could not reach AI Hub.")
         } finally {
             connection.disconnect()
         }
@@ -155,7 +178,9 @@ class AiHubClient(private val settings: ImeSettings) {
                 "ALL_KEYS_EXHAUSTED"
             else -> code
         }
-        return AiHubException(mapped, message)
+        // Server-provided text is untrusted and must never echo a credential.
+        return AiHubException(mapped, if (message.contains(settings.appToken) && settings.appToken.isNotBlank())
+            "AI request failed (HTTP $status)." else message)
     }
 
     private fun readBounded(stream: java.io.InputStream, maxBytes: Int): String {

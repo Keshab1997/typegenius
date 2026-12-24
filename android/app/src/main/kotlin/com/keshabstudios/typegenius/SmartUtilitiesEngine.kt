@@ -25,7 +25,7 @@ object SmartUtilitiesEngine {
     fun evaluateInlineCalc(raw: String): String? {
         if (!raw.endsWith('=') || raw.length < 4 || raw.length > 48) return null
         val expr = raw.dropLast(1).replace('×', '*').replace('÷', '/').replace(" ", "")
-        if (!expr.any { it in "+-*/^" }) return null
+        if (!expr.any { it in "+-*/^" } || expr.count { it == '^' } > 3) return null
         if (!expr.all { it.isDigit() || it in ".+-*/^()" }) return null
         return try {
             val value = CalcParser(expr).parse()
@@ -163,6 +163,7 @@ object SmartUtilitiesEngine {
 
     fun classifyClip(text: String): ClipTag {
         val t = text.trim()
+        if (t.length > 2048) return ClipTag.TEXT
         return when {
             URL_RE.containsMatchIn(t) -> ClipTag.URL
             EMAIL_RE.matches(t) -> ClipTag.EMAIL
@@ -183,11 +184,11 @@ object SmartUtilitiesEngine {
         nowMs: Long = System.currentTimeMillis(),
     ): List<String> {
         if (expiryHours <= 0) return clips
-        val ttlMs = expiryHours.toLong() * 3600_000L
+        val ttlMs = expiryHours.toLong().coerceAtMost(24L * 365 * 10) * 3600_000L
         return clips.filter { clip ->
             clip in pinned || run {
                 val ts = timestamps[clip] ?: return@run true
-                (nowMs - ts) <= ttlMs
+                ts >= nowMs || nowMs - ts <= ttlMs
             }
         }
     }
@@ -211,6 +212,7 @@ object SmartUtilitiesEngine {
     )
 
     fun applyVoicePunctuation(rawTranscript: String): String {
+        if (rawTranscript.length > 4096) return rawTranscript
         var out = rawTranscript
         for ((pattern, repl) in VOICE_PUNCT_RULES) {
             out = pattern.replace(out, repl)

@@ -200,17 +200,15 @@ class AboutSettingsPage extends StatelessWidget {
         TgSectionHeader('Languages & offline data'),
         TgSettingsGroup(
           children: <Widget>[
-            const ListTile(
-              leading: Icon(Icons.translate, size: 20),
-              title: Text('Languages'),
-              subtitle: Text('English · বাংলা · हिन्दी'),
+            const TgSettingsTile(
+              icon: Icons.translate,
+              title: 'Languages',
+              subtitle: 'English · বাংলা · हिन्दी',
             ),
-            const ListTile(
-              leading: Icon(Icons.offline_bolt_outlined, size: 20),
-              title: Text('Offline word lists'),
-              subtitle: Text(
-                'FrequencyWords by Hermit Dave (OpenSubtitles 2018), CC BY-SA 4.0.',
-              ),
+            const TgSettingsTile(
+              icon: Icons.offline_bolt_outlined,
+              title: 'Offline word lists',
+              subtitle: 'Hermit Dave · CC BY-SA 4.0',
             ),
           ],
         ),

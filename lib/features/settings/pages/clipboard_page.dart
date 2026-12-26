@@ -60,18 +60,9 @@ class ClipboardSettingsPage extends StatelessWidget {
           const SizedBox(height: 12),
         ],
 
-        // Recent clips.
-        TgSectionHeader(
-          'Recent',
-          trailing: settings.clipboardHistory.isEmpty
-              ? null
-              : TextButton(
-                  onPressed: () => onChanged(
-                    settings.copyWith(clipboardHistory: const <String>[]),
-                  ),
-                  child: const Text('Clear all'),
-                ),
-        ),
+        // Recent clips. One destructive action only: the danger-outlined
+        // button below the list (no duplicate "Clear all" in the header).
+        const TgSectionHeader('Recent'),
         if (settings.clipboardHistory.isEmpty)
           Card(
             child: Padding(
@@ -107,9 +98,13 @@ class ClipboardSettingsPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
+          OutlinedButton.icon(
             icon: const Icon(Icons.delete_outline),
             label: const Text('Clear clipboard history'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: scheme.error,
+              side: BorderSide(color: scheme.error),
+            ),
             onPressed: () => onChanged(
               settings.copyWith(clipboardHistory: const <String>[]),
             ),

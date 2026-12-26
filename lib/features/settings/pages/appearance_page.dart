@@ -50,12 +50,14 @@ class AppearanceSettingsPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
-                    Text(
-                      'Live preview',
-                      style: Theme.of(context).textTheme.titleSmall,
+                    Expanded(
+                      child: Text(
+                        'Live preview',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     TgStatusPill(
                       label: 'Updates instantly',
                       color: scheme.primary,

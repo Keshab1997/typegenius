@@ -196,7 +196,8 @@ void main() {
     expect(find.text('RECENT'), findsOneWidget);
     expect(find.byTooltip('Delete clip'), findsNWidgets(2));
     expect(find.byTooltip('Unpin'), findsOneWidget);
-    expect(find.text('Clear all'), findsOneWidget);
+    // One destructive action only — the danger-outlined button below.
+    expect(find.text('Clear all'), findsNothing);
     await tester.scrollUntilVisible(
       find.text('Clear clipboard history'),
       250,
@@ -244,12 +245,12 @@ void main() {
       ),
     );
     expect(find.byType(TgStatusPill), findsOneWidget);
-    expect(find.text('Microphone not checked'), findsOneWidget);
+    expect(find.text('Not checked'), findsOneWidget);
     expect(find.textContaining('bn-IN'), findsWidgets);
     await tester.tap(find.text('Allow microphone'));
     await tester.pumpAndSettle();
     expect(bridge.micRequested, isTrue);
-    expect(find.text('Microphone allowed'), findsOneWidget);
+    expect(find.text('Allowed'), findsOneWidget);
     // Flush the snackbar's auto-dismiss timer.
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

@@ -214,20 +214,11 @@ class AiSettingsPageState extends State<AiSettingsPage> {
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    Icon(
-                      configured
-                          ? Icons.check_circle_outline
-                          : Icons.info_outline,
-                      color: statusColor,
-                      size: 20,
-                    ),
+                    TgIconBadge(icon: Icons.auto_awesome, color: statusColor),
                     const SizedBox(width: 10),
                     TgStatusPill(
                       label: configured ? 'Configured' : 'Not configured',
                       color: statusColor,
-                      icon: configured
-                          ? Icons.check_circle_outline
-                          : Icons.error_outline,
                     ),
                     const Spacer(),
                     Text(

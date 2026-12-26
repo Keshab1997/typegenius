@@ -202,7 +202,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           (
             icon: Icons.import_export_outlined,
             title: 'Backup & restore',
-            subtitle: 'Export/import settings JSON (no token)',
+            subtitle: 'Export or import settings as JSON',
             onTap: () => _showBackupDialog(settings),
             danger: false,
           ),

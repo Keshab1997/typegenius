@@ -52,9 +52,9 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     final locale = voiceLocaleTag(settings.language);
 
     final (pillLabel, pillColor, pillIcon) = switch (_micGranted) {
-      true => ('Microphone allowed', AppPalette.success, Icons.mic_none),
-      false => ('Microphone blocked', AppPalette.danger, Icons.mic_off),
-      null => ('Microphone not checked', AppPalette.warning, Icons.mic_none),
+      true => ('Allowed', AppPalette.success, Icons.mic_none),
+      false => ('Blocked', AppPalette.danger, Icons.mic_off),
+      null => ('Not checked', AppPalette.warning, Icons.mic_none),
     };
 
     return ListView(
@@ -108,7 +108,7 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
             TgSettingsTile(
               icon: Icons.translate,
               title: settings.language.label,
-              subtitle: '$locale — follows the keyboard language',
+              subtitle: 'Follows keyboard language',
               trailing: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,

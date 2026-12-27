@@ -30,11 +30,38 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   ThemeMode _themeMode = ThemeMode.system;
   int _page = 0;
 
+  // Once the user picks a language/theme we never let a later parent
+  // rebuild overwrite that choice; before they pick anything we follow
+  // the incoming settings so Skip preserves whatever was already saved.
+  bool _languageTouched = false;
+  bool _themeTouched = false;
+
+  // Guards completion: set synchronously on the first finish tap so
+  // rapid repeat taps (Skip + Get started, double-taps) cannot save
+  // twice. Stays set after a successful save; cleared only when the
+  // save itself fails so the user can retry.
+  bool _finishing = false;
+  bool _saved = false;
+  bool _finishFailed = false;
+
   @override
   void initState() {
     super.initState();
     _language = widget.settings.language;
     _themeMode = widget.settings.themeMode;
+  }
+
+  @override
+  void didUpdateWidget(OnboardingScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_languageTouched &&
+        widget.settings.language != oldWidget.settings.language) {
+      _language = widget.settings.language;
+    }
+    if (!_themeTouched &&
+        widget.settings.themeMode != oldWidget.settings.themeMode) {
+      _themeMode = widget.settings.themeMode;
+    }
   }
 
   @override
@@ -44,14 +71,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _finish() async {
-    await widget.onChanged(
-      widget.settings.copyWith(
-        language: _language,
-        themeMode: _themeMode,
-        onboardingDone: true,
-      ),
+    if (_finishing) return;
+    setState(() {
+      _finishing = true;
+      _finishFailed = false;
+    });
+    try {
+      await widget.onChanged(
+        widget.settings.copyWith(
+          language: _language,
+          themeMode: _themeMode,
+          onboardingDone: true,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _finishing = false;
+        _finishFailed = true;
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _saved = true);
+  }
+
+  void _goToPage(int page) {
+    final target = page.clamp(0, _pageCount - 1);
+    if (target == _page || _finishing) return;
+    _pages.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
     );
   }
+
+  void _next() => _goToPage(_page + 1);
 
   @override
   Widget build(BuildContext context) {
@@ -69,60 +124,175 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   _EnablePage(imeBridge: widget.imeBridge),
                   _LanguagePage(
                     value: _language,
-                    onChanged: (v) => setState(() => _language = v),
+                    onChanged: (v) => setState(() {
+                      _language = v;
+                      _languageTouched = true;
+                    }),
                   ),
                   _ThemePage(
                     value: _themeMode,
                     settings: widget.settings.copyWith(language: _language),
-                    onChanged: (v) => setState(() => _themeMode = v),
+                    onChanged: (v) => setState(() {
+                      _themeMode = v;
+                      _themeTouched = true;
+                    }),
                   ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: Row(
-                children: <Widget>[
-                  TextButton(onPressed: _finish, child: const Text('Skip')),
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        for (var i = 0; i < _pageCount; i++)
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            margin: const EdgeInsets.symmetric(horizontal: 4),
-                            width: i == _page ? 20 : 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: i == _page
-                                  ? scheme.primary
-                                  : scheme.outlineVariant,
-                              borderRadius: BorderRadius.circular(3),
-                            ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // On narrow screens the four tappable dots plus both
+                // buttons do not fit at larger text scales, so swap the
+                // dots for a compact "2 / 4" page counter. Buttons keep
+                // a 48px minimum touch target at every width.
+                final narrow = constraints.maxWidth < 360;
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    narrow ? 12 : 20,
+                    8,
+                    narrow ? 12 : 20,
+                    narrow ? 12 : 20,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      if (_finishFailed) ...<Widget>[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            "Couldn't save your choices. Try again.",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: scheme.error),
                           ),
+                        ),
                       ],
-                    ),
+                      Row(
+                        children: <Widget>[
+                          TextButton(
+                            onPressed: _finishing ? null : _finish,
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: narrow ? 8 : 12,
+                              ),
+                            ),
+                            child: const Text('Skip'),
+                          ),
+                          Expanded(
+                            child: narrow
+                                ? Semantics(
+                                    label: 'Page ${_page + 1} of $_pageCount',
+                                    child: Text(
+                                      '${_page + 1} / $_pageCount',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  )
+                                : Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: <Widget>[
+                                      for (var i = 0; i < _pageCount; i++)
+                                        _PageDot(
+                                          selected: i == _page,
+                                          label: 'Page ${i + 1} of $_pageCount',
+                                          onTap: () => _goToPage(i),
+                                        ),
+                                    ],
+                                  ),
+                          ),
+                          FilledButton(
+                            onPressed: _finishing
+                                ? null
+                                : (_page == _pageCount - 1 ? _finish : _next),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: narrow ? 12 : 16,
+                              ),
+                            ),
+                            child: _finishing && !_saved
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        _page == _pageCount - 1
+                                            ? 'Get started'
+                                            : 'Continue',
+                                      ),
+                                    ],
+                                  )
+                                : Text(
+                                    _page == _pageCount - 1
+                                        ? 'Get started'
+                                        : 'Continue',
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  FilledButton(
-                    onPressed: _page == _pageCount - 1 ? _finish : _next,
-                    child: Text(
-                      _page == _pageCount - 1 ? 'Get started' : 'Continue',
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  void _next() {
-    _pages.nextPage(
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
+class _PageDot extends StatelessWidget {
+  const _PageDot({
+    required this.selected,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            width: 32,
+            height: 48,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: selected ? 20 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: selected ? scheme.primary : scheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -135,11 +305,16 @@ class _WelcomePage extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
+        final compact = constraints.maxWidth < 360;
+        final inset = compact ? 16.0 : 28.0;
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
+          padding: EdgeInsets.all(inset),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: (constraints.maxHeight - 56).clamp(0, double.infinity),
+              minHeight: (constraints.maxHeight - inset * 2).clamp(
+                0,
+                double.infinity,
+              ),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -265,6 +440,17 @@ class _EnablePageState extends State<_EnablePage> with WidgetsBindingObserver {
   bool _enabled = false;
   bool _selected = false;
 
+  // Status is tri-state: still checking, known, or failed to check.
+  // A failed check clears the last known values so the page never
+  // keeps showing a stale "All set" after a resume-time refresh fails.
+  bool _checking = true;
+  bool _statusCheckFailed = false;
+  bool _built = false;
+
+  // Overlapping refreshes (rapid resume events, retry taps) race: only
+  // the newest sequence may apply its result.
+  int _refreshSeq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -284,24 +470,50 @@ class _EnablePageState extends State<_EnablePage> with WidgetsBindingObserver {
   }
 
   Future<void> _refresh() async {
-    final enabled = await widget.imeBridge.isKeyboardEnabled();
-    final selected = await widget.imeBridge.isKeyboardSelected();
-    if (!mounted) return;
+    final seq = ++_refreshSeq;
+    if (_built && mounted) {
+      setState(() => _checking = true);
+    }
+    final bool enabled;
+    final bool selected;
+    try {
+      enabled = await widget.imeBridge.isKeyboardEnabled();
+      selected = await widget.imeBridge.isKeyboardSelected();
+    } catch (_) {
+      if (!mounted || seq != _refreshSeq) return;
+      setState(() {
+        _checking = false;
+        _statusCheckFailed = true;
+        _enabled = false;
+        _selected = false;
+      });
+      return;
+    }
+    if (!mounted || seq != _refreshSeq) return;
     setState(() {
+      _checking = false;
+      _statusCheckFailed = false;
       _enabled = enabled;
       _selected = selected;
     });
   }
 
+  void _retry() {
+    if (_checking) return;
+    _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
+    _built = true;
     final scheme = Theme.of(context).colorScheme;
+    final compact = MediaQuery.sizeOf(context).width < 360;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(28),
+      padding: EdgeInsets.all(compact ? 16 : 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const SizedBox(height: 40),
+          SizedBox(height: compact ? 16 : 40),
           Text(
             'Enable your keyboard',
             style: Theme.of(context).textTheme.headlineSmall
@@ -314,7 +526,27 @@ class _EnablePageState extends State<_EnablePage> with WidgetsBindingObserver {
             style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
           ),
           const SizedBox(height: 24),
-          if (_enabled && _selected) ...<Widget>[
+          if (_statusCheckFailed) ...<Widget>[
+            _KeyboardStatusWarning(checking: _checking, onRetry: _retry),
+            const SizedBox(height: 16),
+          ] else if (_checking) ...<Widget>[
+            Row(
+              children: <Widget>[
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Checking keyboard status…',
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (!_statusCheckFailed && _enabled && _selected) ...<Widget>[
             const TgStatusPill(
               label: 'All set',
               color: AppPalette.success,
@@ -326,11 +558,16 @@ class _EnablePageState extends State<_EnablePage> with WidgetsBindingObserver {
             step: '1',
             title: 'Turn on TypeGenius AI',
             subtitle: 'Open Android keyboard settings and enable the toggle.',
-            done: _enabled,
+            done: !_statusCheckFailed && _enabled,
             action: FilledButton.icon(
               onPressed: widget.imeBridge.openKeyboardSettings,
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
               icon: const Icon(Icons.keyboard, size: 18),
-              label: Text(_enabled ? 'Enabled' : 'Open keyboard settings'),
+              label: Text(
+                !_statusCheckFailed && _enabled
+                    ? 'Enabled'
+                    : 'Open keyboard settings',
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -338,12 +575,80 @@ class _EnablePageState extends State<_EnablePage> with WidgetsBindingObserver {
             step: '2',
             title: 'Choose TypeGenius AI',
             subtitle: 'Switch to TypeGenius AI as your active input method.',
-            done: _selected,
+            done: !_statusCheckFailed && _selected,
             action: OutlinedButton.icon(
               onPressed: widget.imeBridge.showKeyboardPicker,
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
               icon: const Icon(Icons.swap_horiz, size: 18),
-              label: Text(_selected ? 'Selected' : 'Choose keyboard'),
+              label: Text(
+                !_statusCheckFailed && _selected
+                    ? 'Selected'
+                    : 'Choose keyboard',
+              ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Visible failure state for the IME status check: explains that the
+/// status is unknown (not "off") and offers a retry instead of quietly
+/// presenting the unverified values as the setup state.
+class _KeyboardStatusWarning extends StatelessWidget {
+  const _KeyboardStatusWarning({required this.checking, required this.onRetry});
+
+  final bool checking;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+        border: Border.all(color: scheme.error.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(Icons.error_outline, color: scheme.error, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  "Couldn't check your keyboard status.",
+                  style: TextStyle(
+                    color: scheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Your keyboard may already be on — check again before '
+            'assuming setup failed.',
+            style: TextStyle(color: scheme.onSurfaceVariant, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: checking ? null : onRetry,
+            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+            icon: checking
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh, size: 18),
+            label: Text(checking ? 'Checking…' : 'Retry'),
           ),
         ],
       ),
@@ -438,12 +743,13 @@ class _LanguagePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final compact = MediaQuery.sizeOf(context).width < 360;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(28),
+      padding: EdgeInsets.all(compact ? 16 : 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const SizedBox(height: 40),
+          SizedBox(height: compact ? 16 : 40),
           Text(
             'Pick your language',
             style: Theme.of(context).textTheme.headlineSmall

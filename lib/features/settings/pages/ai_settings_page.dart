@@ -17,8 +17,9 @@ String? validateAiModel(String raw) {
   final v = raw.trim();
   if (v.isEmpty) return null;
   if (v.length > 64) return 'Use 64 characters or fewer.';
-  if (!_idPattern.hasMatch(v))
+  if (!_idPattern.hasMatch(v)) {
     return 'Use letters, numbers and / . _ : - only.';
+  }
   return null;
 }
 
@@ -27,8 +28,9 @@ String? validateAiProvider(String raw) {
   final v = raw.trim();
   if (v.isEmpty) return null;
   if (v.length > 40) return 'Use 40 characters or fewer.';
-  if (!_idPattern.hasMatch(v))
+  if (!_idPattern.hasMatch(v)) {
     return 'Use letters, numbers and / . _ : - only.';
+  }
   return null;
 }
 

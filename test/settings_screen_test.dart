@@ -171,4 +171,97 @@ void main() {
     expect(find.text('Clipboard'), findsNothing);
     expect(find.textContaining('No settings match'), findsOneWidget);
   });
+
+  testWidgets('Search matches keywords and multi-word queries', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        SettingsScreen(
+          settings: const SettingsModel(),
+          imeBridge: _FakeImeBridge(),
+          onChanged: (_) async {},
+        ),
+      ),
+    );
+    // Keyword-only hit: "dictation" lives in Voice typing's keywords.
+    await tester.enterText(find.byType(TextField), 'dictation');
+    await tester.pump();
+    expect(find.text('Voice typing'), findsOneWidget);
+    expect(find.text('Clipboard'), findsNothing);
+
+    // Multi-word query: every token must match (AND semantics).
+    await tester.enterText(find.byType(TextField), 'learned wipe');
+    await tester.pump();
+    expect(find.text('Reset learned words'), findsOneWidget);
+    expect(find.text('About'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'voice clipboard');
+    await tester.pump();
+    expect(find.textContaining('No settings match'), findsOneWidget);
+  });
+
+  testWidgets('Restore from backup dialog keeps the current appToken', (
+    tester,
+  ) async {
+    SettingsModel? saved;
+    const initial = SettingsModel(appToken: 'device-token-123');
+    await tester.pumpWidget(
+      _wrap(
+        SettingsScreen(
+          settings: initial,
+          imeBridge: _FakeImeBridge(),
+          onChanged: (next) async => saved = next,
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Backup & restore'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Backup & restore'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).last,
+      '{"language":"bn","appToken":"attacker-token","keyPreview":false}',
+    );
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.language, AppLanguage.bengali);
+    expect(saved!.keyPreview, isFalse);
+    expect(saved!.appToken, 'device-token-123');
+  });
+
+  testWidgets('Restore shows a clear error for malformed backup JSON', (
+    tester,
+  ) async {
+    SettingsModel? saved;
+    await tester.pumpWidget(
+      _wrap(
+        SettingsScreen(
+          settings: const SettingsModel(),
+          imeBridge: _FakeImeBridge(),
+          onChanged: (next) async => saved = next,
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Backup & restore'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Backup & restore'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).last, '{"language": ');
+    await tester.tap(find.text('Restore'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(saved, isNull);
+    expect(find.textContaining('not valid JSON'), findsOneWidget);
+    expect(find.text('Backup & restore settings'), findsOneWidget);
+  });
 }

@@ -2,10 +2,28 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_theme.dart';
 
+/// Returns true when [query] matches the settings entry described by
+/// [fields] (title, subtitle, keywords…).
+///
+/// Matching is case-insensitive and multi-word: every whitespace-separated
+/// token in [query] must appear in at least one of [fields]. An empty query
+/// matches everything.
+bool settingsEntryMatches(String query, Iterable<String> fields) {
+  final tokens = query
+      .trim()
+      .toLowerCase()
+      .split(RegExp(r'\s+'))
+      .where((t) => t.isNotEmpty)
+      .toList(growable: false);
+  if (tokens.isEmpty) return true;
+  final haystack = fields.map((f) => f.toLowerCase()).toList(growable: false);
+  return tokens.every((token) => haystack.any((f) => f.contains(token)));
+}
+
 /// Case-insensitive filter field shown atop the settings root list.
 ///
-/// Filters tiles by title + subtitle; the caller renders the empty state
-/// when nothing matches the current [query].
+/// Filters tiles by title, subtitle and keywords (see [settingsEntryMatches]);
+/// the caller renders the empty state when nothing matches the current [query].
 class SettingsSearchField extends StatelessWidget {
   const SettingsSearchField({
     super.key,

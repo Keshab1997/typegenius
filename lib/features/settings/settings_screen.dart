@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +11,7 @@ import 'pages/languages_page.dart';
 import 'pages/privacy_about_pages.dart';
 import 'pages/typing_page.dart';
 import 'pages/voice_page.dart';
+import 'backup_restore.dart';
 import 'widgets/settings_search_field.dart';
 
 enum SettingsPage {
@@ -50,6 +49,7 @@ typedef _RootEntry = ({
   IconData icon,
   String title,
   String subtitle,
+  String keywords,
   VoidCallback onTap,
   bool danger,
 });
@@ -124,14 +124,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _rootList(SettingsModel settings) {
     final scheme = Theme.of(context).colorScheme;
-    final query = _query.trim().toLowerCase();
-    bool matches(String title, String subtitle) =>
-        query.isEmpty ||
-        title.toLowerCase().contains(query) ||
-        subtitle.toLowerCase().contains(query);
-
-    List<_RootEntry> filter(List<_RootEntry> entries) =>
-        entries.where((e) => matches(e.title, e.subtitle)).toList();
+    final query = _query;
+    List<_RootEntry> filter(List<_RootEntry> entries) => entries
+        .where(
+          (e) => settingsEntryMatches(query, <String>[
+            e.title,
+            e.subtitle,
+            e.keywords,
+          ]),
+        )
+        .toList();
 
     final sections = <(String, List<_RootEntry>)>[
       (
@@ -142,6 +144,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Languages',
             subtitle:
                 '${settings.language.label} · ${settings.language.nativeLabel}',
+            keywords:
+                'language locale bengali hindi english bn hi input script',
             onTap: () => _go(SettingsPage.languages),
             danger: false,
           ),
@@ -149,6 +153,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.palette_outlined,
             title: 'Appearance',
             subtitle: 'Theme, accent, keyboard height',
+            keywords: 'theme dark light color colour accent amoled height size preset',
             onTap: () => _go(SettingsPage.appearance),
             danger: false,
           ),
@@ -156,6 +161,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.keyboard_outlined,
             title: 'Typing',
             subtitle: 'Suggestions, autocorrect, keys',
+            keywords: 'suggestions autocorrect keys haptic vibration number row glide auto capital space period',
             onTap: () => _go(SettingsPage.typing),
             danger: false,
           ),
@@ -163,6 +169,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.mic_none,
             title: 'Voice typing',
             subtitle: 'Bengali · English · Hindi',
+            keywords: 'voice mic microphone speech dictation',
             onTap: () => _go(SettingsPage.voice),
             danger: false,
           ),
@@ -177,6 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: settings.hasAiConfig
                 ? 'Configured · ${settings.effectiveAppId}'
                 : 'Build-time config · model & tier',
+            keywords: 'ai hub key model tier provider api assistant rewrite',
             onTap: () => _go(SettingsPage.ai),
             danger: false,
           ),
@@ -184,6 +192,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.content_paste_outlined,
             title: 'Clipboard',
             subtitle: 'History stored only on this device',
+            keywords: 'clip copy paste history pin pinned expiry expire',
             onTap: () => _go(SettingsPage.clipboard),
             danger: false,
           ),
@@ -196,6 +205,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.privacy_tip_outlined,
             title: 'Privacy & security',
             subtitle: 'What never leaves your phone',
+            keywords: 'privacy security offline data local never leaves',
             onTap: () => _go(SettingsPage.privacy),
             danger: false,
           ),
@@ -203,6 +213,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.import_export_outlined,
             title: 'Backup & restore',
             subtitle: 'Export or import settings as JSON',
+            keywords: 'backup restore export import json save copy file',
             onTap: () => _showBackupDialog(settings),
             danger: false,
           ),
@@ -210,6 +221,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.cleaning_services_outlined,
             title: 'Reset learned words',
             subtitle: 'Wipe on-device typing habits',
+            keywords: 'reset clear learned words habits wipe forget',
             onTap: () async {
               await widget.onChanged(
                 settings.copyWith(
@@ -231,6 +243,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.info_outline,
             title: 'About',
             subtitle: 'TypeGenius AI',
+            keywords: 'about version info license app',
             onTap: () => _go(SettingsPage.about),
             danger: false,
           ),
@@ -298,80 +311,96 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _showBackupDialog(SettingsModel settings) async {
-    final controller = TextEditingController(
-      text: const JsonEncoder.withIndent('  ')
-          .convert(settings.toSafeBackupJson()),
-    );
-    await showDialog<void>(
+  Future<void> _showBackupDialog(SettingsModel settings) {
+    return showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Backup & restore settings'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Text(
-                'Copy to back up or paste JSON to restore. AI tokens are excluded for safety.',
-                style: TextStyle(fontSize: 12.5),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: controller,
-                maxLines: 8,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-                decoration: const InputDecoration(border: OutlineInputBorder()),
-              ),
-            ],
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: controller.text));
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Backup JSON copied to clipboard.'),
-                ),
-              );
-            },
-            child: const Text('Copy'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              try {
-                final decoded = jsonDecode(controller.text);
-                if (decoded is Map) {
-                  final map = Map<String, dynamic>.from(decoded);
-                  // Keep current build token intact when restoring backup JSON.
-                  map['appToken'] = settings.appToken;
-                  await widget.onChanged(SettingsModel.fromJson(map));
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Settings restored from JSON.'),
-                    ),
-                  );
-                }
-              } catch (_) {
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Invalid JSON — please check and retry.'),
-                  ),
-                );
-              }
-            },
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
+      builder: (_) =>
+          _BackupRestoreDialog(settings: settings, onRestore: widget.onChanged),
     );
-    controller.dispose();
+  }
+}
+
+/// Backup & restore dialog. Owns its [TextEditingController] so the
+/// controller is disposed only after the dialog is fully gone.
+class _BackupRestoreDialog extends StatefulWidget {
+  const _BackupRestoreDialog({required this.settings, required this.onRestore});
+
+  final SettingsModel settings;
+  final Future<void> Function(SettingsModel) onRestore;
+
+  @override
+  State<_BackupRestoreDialog> createState() => _BackupRestoreDialogState();
+}
+
+class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: encodeSettingsBackup(widget.settings),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: _controller.text));
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    _snack('Backup JSON copied to clipboard.');
+  }
+
+  Future<void> _restore() async {
+    final SettingsModel restored;
+    try {
+      restored = decodeSettingsBackup(
+        _controller.text,
+        // Keep the current build token; never take one from the file.
+        currentAppToken: widget.settings.appToken,
+      );
+    } on SettingsBackupException catch (e) {
+      _snack(e.message);
+      return;
+    }
+    await widget.onRestore(restored);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    _snack('Settings restored from JSON.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Backup & restore settings'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Copy to back up or paste JSON to restore. AI tokens are excluded for safety.',
+              style: TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _controller,
+              maxLines: 8,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: _copy, child: const Text('Copy')),
+        FilledButton(onPressed: _restore, child: const Text('Restore')),
+      ],
+    );
   }
 }

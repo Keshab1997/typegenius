@@ -52,9 +52,15 @@ class KeyboardPreviewCard extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: TgTokens.spaceSm),
+            // The preview is decorative (its keys are not interactive),
+            // so expose it as a single labelled node instead of letting
+            // a screen reader walk every miniature key.
             Semantics(
+              container: true,
               label: 'Live keyboard preview',
-              child: KeyboardPreview(settings: settings),
+              child: ExcludeSemantics(
+                child: KeyboardPreview(settings: settings),
+              ),
             ),
           ],
         ),

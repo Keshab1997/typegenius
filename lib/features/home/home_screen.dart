@@ -15,12 +15,17 @@ import 'widgets/setup_hero_card.dart';
 /// Home screen — the app's landing surface.
 ///
 /// Composition, top to bottom:
-///  1. [SetupHeroCard] — the 3-state keyboard setup journey.
+///  1. [SetupHeroCard] — the keyboard setup journey (checking / not
+///     enabled / enabled / active, plus an explicit status-failed state).
 ///  2. [SandboxCard]   — "Try your keyboard" playground.
 ///  3. [DashboardGrid] — at-a-glance stat tiles.
 ///  4. [QuickSettingsCard] — haptics / sound / number row / AI settings.
 ///  5. [KeyboardPreviewCard] — live miniature of the current theme.
 ///  6. [QuickNavGrid]  — shortcuts into the settings sub-pages.
+///
+/// The IME status read is failure-safe: until a read succeeds the hero
+/// shows a neutral checking state, and a failed read drops to an
+/// explicit unknown state — never a stale or guessed "active".
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -43,6 +48,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final TextEditingController _sandboxController = TextEditingController();
   bool _enabled = false;
   bool _selected = false;
+  // True only after a status read has actually succeeded. The hero
+  // renders a neutral checking/unknown card while this (or a failed
+  // read) is in effect, so it can never flash a false "not enabled"
+  // or keep showing a stale "active".
+  bool _statusKnown = false;
+  bool _statusFailed = false;
+  int _refreshGeneration = 0;
 
   @override
   void initState() {
@@ -65,14 +77,50 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Re-reads the IME status from the platform bridge.
+  ///
+  /// A generation counter guards against out-of-order completions when
+  /// a lifecycle resume, a pull-to-refresh and a return from Settings
+  /// race each other — only the newest refresh may update the UI. Any
+  /// throw from the bridge lands in the hero's unknown/error state
+  /// with the cached flags cleared.
   Future<void> _refreshStatus() async {
-    final enabled = await widget.imeBridge.isKeyboardEnabled();
-    final selected = await widget.imeBridge.isKeyboardSelected();
-    if (!mounted) return;
-    setState(() {
-      _enabled = enabled;
-      _selected = selected;
-    });
+    final generation = ++_refreshGeneration;
+    try {
+      final enabled = await widget.imeBridge.isKeyboardEnabled();
+      final selected = await widget.imeBridge.isKeyboardSelected();
+      if (!mounted || generation != _refreshGeneration) return;
+      setState(() {
+        _enabled = enabled;
+        // A keyboard cannot be the selected IME unless it is enabled,
+        // so an inconsistent native read never surfaces as "active".
+        _selected = enabled && selected;
+        _statusKnown = true;
+        _statusFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _refreshGeneration) return;
+      setState(() {
+        _enabled = false;
+        _selected = false;
+        _statusKnown = false;
+        _statusFailed = true;
+      });
+    }
+  }
+
+  /// Reload-then-refresh path (pull-to-refresh, returning from
+  /// Settings): a failed settings reload is swallowed here so it can
+  /// neither skip the status refresh nor fail the refresh future —
+  /// [_refreshStatus] surfaces its own failure state in the hero.
+  Future<void> _reloadAndRefreshStatus() async {
+    try {
+      await widget.onReload?.call();
+    } catch (_) {
+      // Fall through: the status refresh below is the source of truth
+      // for the setup hero, and it handles its own errors.
+    }
+    await _refreshStatus();
   }
 
   Future<void> _openSettings([SettingsPage? page]) async {
@@ -87,8 +135,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
     if (!mounted) return;
-    await widget.onReload?.call();
-    await _refreshStatus();
+    await _reloadAndRefreshStatus();
   }
 
   @override
@@ -112,55 +159,63 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await widget.onReload?.call();
-          await _refreshStatus();
-        },
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            TgTokens.spaceLg,
-            TgTokens.spaceSm,
-            TgTokens.spaceLg,
-            TgTokens.spaceXxl,
+      body: Center(
+        child: ConstrainedBox(
+          // Cap the reading width on tablets/foldables so dashboard
+          // rows and the setup hero keep a sane measure; phones (the
+          // default case) are unaffected.
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: RefreshIndicator(
+            onRefresh: _reloadAndRefreshStatus,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                TgTokens.spaceLg,
+                TgTokens.spaceSm,
+                TgTokens.spaceLg,
+                TgTokens.spaceXxl,
+              ),
+              children: <Widget>[
+                SetupHeroCard(
+                  enabled: _enabled,
+                  selected: _selected,
+                  imeBridge: widget.imeBridge,
+                  statusKnown: _statusKnown,
+                  statusFailed: _statusFailed,
+                  onRetry: _refreshStatus,
+                ),
+                const SizedBox(height: TgTokens.spaceMd),
+                SandboxCard(controller: _sandboxController),
+                const SizedBox(height: TgTokens.spaceXl),
+                DashboardGrid(settings: settings),
+                const SizedBox(height: TgTokens.spaceXl),
+                const TgSectionHeader(
+                  'Quick settings',
+                  padding: EdgeInsets.fromLTRB(0, 0, 0, TgTokens.spaceSm),
+                ),
+                QuickSettingsCard(
+                  settings: settings,
+                  onChanged: widget.onChanged,
+                  onOpenAi: () => _openSettings(SettingsPage.ai),
+                ),
+                const SizedBox(height: TgTokens.spaceXl),
+                const TgSectionHeader(
+                  'Your theme',
+                  padding: EdgeInsets.fromLTRB(0, 0, 0, TgTokens.spaceSm),
+                ),
+                KeyboardPreviewCard(
+                  settings: settings,
+                  onCustomize: () => _openSettings(SettingsPage.appearance),
+                ),
+                const SizedBox(height: TgTokens.spaceXl),
+                const TgSectionHeader(
+                  'Explore',
+                  padding: EdgeInsets.fromLTRB(0, 0, 0, TgTokens.spaceSm),
+                ),
+                QuickNavGrid(onOpen: _openSettings),
+              ],
+            ),
           ),
-          children: <Widget>[
-            SetupHeroCard(
-              enabled: _enabled,
-              selected: _selected,
-              imeBridge: widget.imeBridge,
-            ),
-            const SizedBox(height: TgTokens.spaceMd),
-            SandboxCard(controller: _sandboxController),
-            const SizedBox(height: TgTokens.spaceXl),
-            DashboardGrid(settings: settings),
-            const SizedBox(height: TgTokens.spaceXl),
-            const TgSectionHeader(
-              'Quick settings',
-              padding: EdgeInsets.fromLTRB(0, 0, 0, TgTokens.spaceSm),
-            ),
-            QuickSettingsCard(
-              settings: settings,
-              onChanged: widget.onChanged,
-              onOpenAi: () => _openSettings(SettingsPage.ai),
-            ),
-            const SizedBox(height: TgTokens.spaceXl),
-            const TgSectionHeader(
-              'Your theme',
-              padding: EdgeInsets.fromLTRB(0, 0, 0, TgTokens.spaceSm),
-            ),
-            KeyboardPreviewCard(
-              settings: settings,
-              onCustomize: () => _openSettings(SettingsPage.appearance),
-            ),
-            const SizedBox(height: TgTokens.spaceXl),
-            const TgSectionHeader(
-              'Explore',
-              padding: EdgeInsets.fromLTRB(0, 0, 0, TgTokens.spaceSm),
-            ),
-            QuickNavGrid(onOpen: _openSettings),
-          ],
         ),
       ),
     );

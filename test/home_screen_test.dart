@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:typegenius/core/settings/settings_model.dart';
 import 'package:typegenius/core/theme/app_theme.dart';
 import 'package:typegenius/features/home/home_screen.dart';
+import 'package:typegenius/features/home/widgets/dashboard_grid.dart';
 import 'package:typegenius/features/settings/settings_screen.dart';
 import 'package:typegenius/platform/ime_bridge.dart';
 
@@ -16,6 +19,39 @@ class _ImeLog {
   final List<String> calls = <String>[];
   bool enabled = false;
   bool selected = false;
+}
+
+/// Programmatic [ImeBridge] for status-refresh scenarios the method
+/// channel mock cannot express (a throwing bridge, or a state flip
+/// between refreshes).
+class _FakeBridge extends ImeBridge {
+  bool enabled = false;
+  bool selected = false;
+  bool fail = false;
+  int openSettingsCalls = 0;
+  int pickerCalls = 0;
+
+  @override
+  Future<bool> isKeyboardEnabled() async {
+    if (fail) throw StateError('status read unavailable');
+    return enabled;
+  }
+
+  @override
+  Future<bool> isKeyboardSelected() async {
+    if (fail) throw StateError('status read unavailable');
+    return selected;
+  }
+
+  @override
+  Future<void> openKeyboardSettings() async {
+    openSettingsCalls++;
+  }
+
+  @override
+  Future<void> showKeyboardPicker() async {
+    pickerCalls++;
+  }
 }
 
 Widget _wrap(
@@ -83,7 +119,43 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   }
 }
 
+/// Drags the home list to the very bottom, building every section.
+Future<void> _scrollToBottom(WidgetTester tester) async {
+  final view = tester.view.physicalSize / tester.view.devicePixelRatio;
+  final origin = Offset(view.width / 2, view.height * 0.75);
+  for (var i = 0; i < 14; i++) {
+    await tester.dragFrom(origin, const Offset(0, -260));
+    await tester.pumpAndSettle();
+  }
+}
+
+/// Loads the SDK's real Roboto so text metrics match a device (the
+/// Ahem fallback font would overflow rows that fit fine with Roboto).
+/// Mirrors test/responsive_a11y_test.dart; missing files are skipped.
+Future<void> _loadRoboto() async {
+  Directory dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 5; i++) {
+    dir = dir.parent;
+  }
+  final base = '${dir.path}/bin/cache/artifacts/material_fonts';
+  final loader = FontLoader('Roboto');
+  for (final file in <String>[
+    'Roboto-Regular.ttf',
+    'Roboto-Medium.ttf',
+    'Roboto-Bold.ttf',
+  ]) {
+    final f = File('$base/$file');
+    if (f.existsSync()) {
+      loader.addFont(
+        Future<ByteData>.value(ByteData.sublistView(await f.readAsBytes())),
+      );
+    }
+  }
+  await loader.load();
+}
+
 void main() {
+  setUpAll(_loadRoboto);
   testWidgets('keeps the strings the app-level smoke tests assert', (
     tester,
   ) async {
@@ -283,6 +355,7 @@ void main() {
     expect(find.text('Key sound'), findsOneWidget);
     expect(find.text('Number row'), findsOneWidget);
 
+    await _scrollTo(tester, find.text('Key sound'));
     await tester.tap(find.text('Key sound'));
     await tester.pump();
     expect(captured, isNotEmpty);
@@ -413,5 +486,298 @@ void main() {
         reason: '${element.widget} is smaller than 44px',
       );
     }
+  });
+
+  testWidgets('enabled-not-selected shows exactly one Select action', (
+    tester,
+  ) async {
+    await _mockIme(tester, enabled: true);
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (_) async {},
+          imeBridge: const ImeBridge(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Select keyboard'), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'Select keyboard'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('failed status refresh shows an error hero, never active, '
+      'and Retry recovers', (tester) async {
+    final bridge = _FakeBridge()
+      ..enabled = true
+      ..selected = true
+      ..fail = true;
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (_) async {},
+          imeBridge: bridge,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Status unknown'), findsOneWidget);
+    expect(find.text('Could not check keyboard status'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('TypeGenius AI is active'), findsNothing);
+    expect(find.text('Active'), findsNothing);
+    expect(find.text('Enable keyboard'), findsNothing);
+    expect(find.text('Select keyboard'), findsNothing);
+
+    bridge.fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TypeGenius AI is active'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('selected-without-enabled is never shown as active', (
+    tester,
+  ) async {
+    await _mockIme(tester, enabled: false, selected: true);
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (_) async {},
+          imeBridge: const ImeBridge(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Keyboard not enabled yet'), findsOneWidget);
+    expect(find.text('TypeGenius AI is active'), findsNothing);
+    expect(find.text('Active'), findsNothing);
+    expect(find.text('Enable keyboard'), findsOneWidget);
+  });
+
+  testWidgets('returning from settings with a failed reload still '
+      'refreshes keyboard status safely', (tester) async {
+    final bridge = _FakeBridge()
+      ..enabled = true
+      ..selected = true;
+    var reloadCalls = 0;
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (_) async {},
+          imeBridge: bridge,
+          onReload: () async {
+            reloadCalls++;
+            throw StateError('reload failed');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('TypeGenius AI is active'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.settings));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+
+    bridge.fail = true;
+    Navigator.of(tester.element(find.byType(SettingsScreen))).pop();
+    await tester.pumpAndSettle();
+
+    expect(reloadCalls, 1);
+    expect(find.text('Status unknown'), findsOneWidget);
+    expect(find.text('TypeGenius AI is active'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dashboard shows privacy-safe status, no secrets, and '
+      'does not repeat the English language name', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        const DashboardGrid(
+          settings: SettingsModel(
+            onboardingDone: true,
+            language: AppLanguage.bengali,
+            clipboardHistoryEnabled: false,
+            suggestions: true,
+            autocorrect: false,
+            hubUrl: 'https://hub.example',
+            appId: 'secret-app',
+            appToken: 'secret-token-123',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Privacy'), findsOneWidget);
+    expect(find.text('Clipboard history off'), findsOneWidget);
+    expect(find.text('Typing aids'), findsOneWidget);
+    expect(find.textContaining('Suggestions on'), findsOneWidget);
+    expect(find.textContaining('Autocorrect off'), findsOneWidget);
+    expect(find.text('Bengali · বাংলা'), findsOneWidget);
+    // Configuration material is never rendered on the dashboard.
+    expect(find.textContaining('secret-token'), findsNothing);
+    expect(find.textContaining('hub.example'), findsNothing);
+    expect(find.textContaining('secret-app'), findsNothing);
+
+    await tester.pumpWidget(
+      _wrap(const DashboardGrid(settings: SettingsModel())),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('English'), findsOneWidget);
+    expect(find.text('English · English'), findsNothing);
+  });
+
+  testWidgets('each quick-settings switch reports its own field', (
+    tester,
+  ) async {
+    await _mockIme(tester);
+    final captured = <SettingsModel>[];
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (next) async => captured.add(next),
+          imeBridge: const ImeBridge(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _scrollTo(tester, find.text('Haptic feedback'));
+    await tester.tap(find.text('Haptic feedback'));
+    await tester.pump();
+    await _scrollTo(tester, find.text('Key sound'));
+    await tester.tap(find.text('Key sound'));
+    await tester.pump();
+    await _scrollTo(tester, find.text('Number row'));
+    await tester.tap(find.text('Number row'));
+    await tester.pump();
+
+    expect(captured, hasLength(3));
+    expect(captured[0].haptics, isFalse);
+    expect(captured[0].sound, isFalse); // untouched field preserved
+    expect(captured[1].sound, isTrue);
+    expect(captured[1].haptics, isTrue); // untouched field preserved
+    expect(captured[2].numberRow, isFalse);
+    expect(captured[2].haptics, isTrue); // untouched field preserved
+  });
+
+  testWidgets('quick settings AI tile surfaces configured status safely', (
+    tester,
+  ) async {
+    await _mockIme(tester);
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(
+            onboardingDone: true,
+            hubUrl: 'https://hub.example',
+            appId: 'app',
+            appToken: 'secret-token-123',
+          ),
+          onChanged: (_) async {},
+          imeBridge: const ImeBridge(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _scrollTo(tester, find.text('AI settings'));
+    expect(find.text('AI settings'), findsOneWidget);
+    expect(find.textContaining('AI only on AI Magic tap'), findsOneWidget);
+    expect(find.textContaining('secret-token'), findsNothing);
+
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (_) async {},
+          imeBridge: const ImeBridge(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _scrollTo(tester, find.text('AI settings'));
+    expect(
+      find.textContaining('Not configured · tap to review'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('narrow layout: stacked tiles, two-column nav, no overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _mockIme(tester, enabled: true);
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (_) async {},
+          imeBridge: const ImeBridge(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard'), findsWidgets);
+
+    // The lazy ListView only builds the nav grid near the bottom.
+    await _scrollToBottom(tester);
+    final grid = tester.widget<GridView>(find.byType(GridView));
+    expect(
+      (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      2,
+    );
+    expect(find.text('Voice typing'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide layout caps content width and uses four nav columns', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _mockIme(tester, enabled: true, selected: true);
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(onboardingDone: true),
+          onChanged: (_) async {},
+          imeBridge: const ImeBridge(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.getSize(find.byType(ListView)).width, 640);
+    expect(find.text('Dashboard'), findsWidgets);
+
+    // The lazy ListView only builds the nav grid near the bottom.
+    await _scrollToBottom(tester);
+    final grid = tester.widget<GridView>(find.byType(GridView));
+    expect(
+      (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      4,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

@@ -69,9 +69,12 @@ class _SandboxCardState extends State<SandboxCard> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(TgTokens.radiusMd),
                 border: Border.all(
+                  // Keep the field boundary visible unfocused too, so
+                  // the tap target is discoverable without relying on
+                  // the hint text alone.
                   color: focused
                       ? scheme.primary
-                      : scheme.outlineVariant.withValues(alpha: 0.0),
+                      : scheme.outlineVariant.withValues(alpha: 0.5),
                   width: 2,
                 ),
               ),

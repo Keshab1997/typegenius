@@ -57,7 +57,11 @@ class QuickSettingsCard extends StatelessWidget {
               icon: Icons.auto_awesome,
               iconColor: AppPalette.accent,
               title: 'AI settings',
-              subtitle: 'Model, tier and AI Key Hub',
+              // Privacy-safe AI status only: configured or not, never
+              // any hub URL, app id or token value.
+              subtitle: settings.hasAiConfig
+                  ? 'Configured · AI only on AI Magic tap'
+                  : 'Not configured · tap to review',
               onTap: onOpenAi,
             ),
           ],

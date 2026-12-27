@@ -448,6 +448,7 @@ internal class VoiceController(private val ime: TypeGeniusIME) {
     /** Single place that drives the state chip, caption, waveform and retry CTA. */
     private fun setState(next: State, caption: String?) {
         state = next
+        if (!ime.isUiReady()) return
         val palette = ime.palette
         if (caption != null) status(caption)
         // Error captions get the readable danger token so the problem reads as
@@ -526,6 +527,7 @@ internal class VoiceController(private val ime: TypeGeniusIME) {
     }
 
     private fun renderMic() {
+        if (!ime.isUiReady()) return
         val active = listening
         micButton?.alpha = if (active) 1f else 0.62f
         val palette = ime.palette

@@ -391,6 +391,9 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
             Configuration.UI_MODE_NIGHT_YES
     }
 
+    /** Voice teardown can run before the first input view is created. */
+    internal fun isUiReady(): Boolean = ::metrics.isInitialized && ::palette.isInitialized
+
     internal fun refreshMetricsAndPalette() {
         val dm = resources.displayMetrics
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:typegenius/core/settings/settings_model.dart';
 import 'package:typegenius/features/settings/pages/voice_page.dart';
@@ -7,5 +10,51 @@ void main() {
     expect(voiceLocaleTag(AppLanguage.english), 'en-IN');
     expect(voiceLocaleTag(AppLanguage.bengali), 'bn-IN');
     expect(voiceLocaleTag(AppLanguage.hindi), 'hi-IN');
+  });
+
+  testWidgets('double tap sends only one microphone request', (tester) async {
+    final completer = Completer<bool>();
+    var requests = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VoiceSettingsPage(
+          settings: const SettingsModel(),
+          onRequestMic: () {
+            requests++;
+            return completer.future;
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Allow microphone'));
+    await tester.pump();
+    expect(find.text('Requesting…'), findsOneWidget);
+    await tester.tap(find.text('Requesting…'));
+    await tester.pump();
+    expect(requests, 1);
+
+    completer.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Allow microphone'), findsOneWidget);
+    expect(find.text('Blocked'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('voice page exposes the mic status to screen readers', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VoiceSettingsPage(
+          settings: const SettingsModel(),
+          onRequestMic: () async => true,
+        ),
+      ),
+    );
+    expect(
+      find.bySemanticsLabel('Microphone status: Not checked'),
+      findsOneWidget,
+    );
   });
 }

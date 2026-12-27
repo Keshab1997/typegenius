@@ -155,15 +155,19 @@ class ClipboardSettingsPage extends StatelessWidget {
 
         // Auto-expiry.
         TgSectionHeader('Auto-expire unpinned clips'),
-        SegmentedButton<int>(
-          segments: const <ButtonSegment<int>>[
-            ButtonSegment(value: 0, label: Text('Never')),
-            ButtonSegment(value: 1, label: Text('1 hour')),
-            ButtonSegment(value: 24, label: Text('24 hours')),
-          ],
-          selected: <int>{settings.clipboardExpiryHours},
-          onSelectionChanged: (v) =>
-              onChanged(settings.copyWith(clipboardExpiryHours: v.first)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<int>(
+            segments: const <ButtonSegment<int>>[
+              ButtonSegment(value: 0, label: Text('Never')),
+              ButtonSegment(value: 1, label: Text('1 hour')),
+              ButtonSegment(value: 24, label: Text('24 hours')),
+            ],
+            selected: <int>{settings.clipboardExpiryHours},
+            onSelectionChanged: (v) =>
+                onChanged(settings.copyWith(clipboardExpiryHours: v.first)),
+          ),
         ),
       ],
     );

@@ -159,15 +159,19 @@ class AppearanceSettingsPage extends StatelessWidget {
 
         // One-handed mode.
         TgSectionHeader('One-handed mode'),
-        SegmentedButton<String>(
-          segments: const <ButtonSegment<String>>[
-            ButtonSegment(value: 'OFF', label: Text('Off')),
-            ButtonSegment(value: 'LEFT', label: Text('Left')),
-            ButtonSegment(value: 'RIGHT', label: Text('Right')),
-          ],
-          selected: <String>{settings.oneHandedMode},
-          onSelectionChanged: (v) =>
-              onChanged(settings.copyWith(oneHandedMode: v.first)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            segments: const <ButtonSegment<String>>[
+              ButtonSegment(value: 'OFF', label: Text('Off')),
+              ButtonSegment(value: 'LEFT', label: Text('Left')),
+              ButtonSegment(value: 'RIGHT', label: Text('Right')),
+            ],
+            selected: <String>{settings.oneHandedMode},
+            onSelectionChanged: (v) =>
+                onChanged(settings.copyWith(oneHandedMode: v.first)),
+          ),
         ),
 
         // Keyboard height.
@@ -191,6 +195,7 @@ class AppearanceSettingsPage extends StatelessWidget {
           max: 1.35,
           divisions: 10,
           label: '$percent%',
+          semanticFormatterCallback: (v) => '${(v * 100).round()} percent',
           onChanged: (v) =>
               onChanged(settings.copyWith(keyboardHeightFactor: v)),
         ),
@@ -232,27 +237,33 @@ class _AccentSwatch extends StatelessWidget {
       label: 'Accent $name',
       selected: selected,
       button: true,
+      excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? color : Colors.transparent,
-                width: 2.5,
-              ),
-            ),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
             child: Container(
-              width: 30,
-              height: 30,
+              padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: color,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.black.withValues(alpha: 0.10)),
+                border: Border.all(
+                  color: selected ? color : Colors.transparent,
+                  width: 2.5,
+                ),
+              ),
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.black.withValues(alpha: 0.10),
+                  ),
+                ),
               ),
             ),
           ),
@@ -279,43 +290,53 @@ class _PresetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(TgTokens.radiusMd),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primary.withValues(alpha: 0.10)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(TgTokens.radiusMd),
-          border: Border.all(
-            color: selected ? scheme.primary : scheme.outlineVariant,
-            width: selected ? 2 : 1,
+    return Semantics(
+      label: 'Theme $label',
+      button: true,
+      selected: selected,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(TgTokens.radiusMd),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.10)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(TgTokens.radiusMd),
+            border: Border.all(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 2 : 1,
+            ),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                color: dot,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.black.withValues(alpha: 0.15)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: dot,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.black.withValues(alpha: 0.15),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? scheme.primary : null,
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? scheme.primary : null,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

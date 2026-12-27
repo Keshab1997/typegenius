@@ -29,21 +29,45 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
   /// null = not checked yet, true = granted, false = denied.
   bool? _micGranted;
 
+  /// True while the permission request is in flight; disables the button so
+  /// a double tap cannot open two system prompts.
+  bool _requesting = false;
+
+  /// Set when the request itself failed; the user can retry safely.
+  String? _requestError;
+
   SettingsModel get settings => widget.settings;
 
   Future<void> _requestMic() async {
-    final granted = await widget.onRequestMic();
-    if (!mounted) return;
-    setState(() => _micGranted = granted);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          granted
-              ? 'Microphone allowed. Tap 🎤 on the keyboard to dictate.'
-              : 'Microphone not allowed yet — Android will ask you.',
+    if (_requesting) return;
+    setState(() {
+      _requesting = true;
+      _requestError = null;
+    });
+    try {
+      final granted = await widget.onRequestMic();
+      if (!mounted) return;
+      setState(() {
+        _micGranted = granted;
+        _requesting = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            granted
+                ? 'Microphone allowed. Tap 🎤 on the keyboard to dictate.'
+                : 'Microphone not allowed yet — Android will ask you.',
+          ),
         ),
-      ),
-    );
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _requesting = false;
+        _requestError =
+            'Could not reach the microphone permission prompt. Please retry.';
+      });
+    }
   }
 
   @override
@@ -78,10 +102,16 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    TgStatusPill(
-                      label: pillLabel,
-                      color: pillColor,
-                      icon: pillIcon,
+                    Semantics(
+                      container: true,
+                      label: 'Microphone status: $pillLabel',
+                      child: ExcludeSemantics(
+                        child: TgStatusPill(
+                          label: pillLabel,
+                          color: pillColor,
+                          icon: pillIcon,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -136,9 +166,24 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
         const SizedBox(height: 18),
         FilledButton.icon(
           icon: const Icon(Icons.mic),
-          label: const Text('Allow microphone'),
-          onPressed: _requestMic,
+          label: Text(_requesting ? 'Requesting…' : 'Allow microphone'),
+          onPressed: _requesting ? null : _requestMic,
         ),
+        if (_requestError != null) ...<Widget>[
+          const SizedBox(height: 10),
+          Semantics(
+            liveRegion: true,
+            child: Text(_requestError!, style: TextStyle(color: scheme.error)),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Retry'),
+              onPressed: _requesting ? null : _requestMic,
+            ),
+          ),
+        ],
       ],
     );
   }

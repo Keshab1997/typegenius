@@ -67,26 +67,34 @@ class LanguagesSettingsPage extends StatelessWidget {
 
         // Bengali layout mode.
         TgSectionHeader('Bengali layout'),
-        SegmentedButton<String>(
-          segments: const <ButtonSegment<String>>[
-            ButtonSegment(value: 'phonetic', label: Text('বাংলা (Abc)')),
-            ButtonSegment(value: 'native', label: Text('বাংলা (কখ)')),
-          ],
-          selected: <String>{settings.bnInputMode},
-          onSelectionChanged: (v) =>
-              onChanged(settings.copyWith(bnInputMode: v.first)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            segments: const <ButtonSegment<String>>[
+              ButtonSegment(value: 'phonetic', label: Text('বাংলা (Abc)')),
+              ButtonSegment(value: 'native', label: Text('বাংলা (কখ)')),
+            ],
+            selected: <String>{settings.bnInputMode},
+            onSelectionChanged: (v) =>
+                onChanged(settings.copyWith(bnInputMode: v.first)),
+          ),
         ),
 
         // Hindi layout mode.
         TgSectionHeader('Hindi layout'),
-        SegmentedButton<String>(
-          segments: const <ButtonSegment<String>>[
-            ButtonSegment(value: 'phonetic', label: Text('हिन्दी (Abc)')),
-            ButtonSegment(value: 'native', label: Text('हिन्दी (कख)')),
-          ],
-          selected: <String>{settings.hiInputMode},
-          onSelectionChanged: (v) =>
-              onChanged(settings.copyWith(hiInputMode: v.first)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            segments: const <ButtonSegment<String>>[
+              ButtonSegment(value: 'phonetic', label: Text('हिन्दी (Abc)')),
+              ButtonSegment(value: 'native', label: Text('हिन्दी (कख)')),
+            ],
+            selected: <String>{settings.hiInputMode},
+            onSelectionChanged: (v) =>
+                onChanged(settings.copyWith(hiInputMode: v.first)),
+          ),
         ),
 
         const SizedBox(height: 6),

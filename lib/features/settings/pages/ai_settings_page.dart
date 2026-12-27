@@ -7,6 +7,47 @@ import '../../../core/settings/settings_model.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tg_components.dart';
 
+/// Model / provider identifiers: letters, digits and `/ . _ : -`, starting
+/// with a letter or digit. Mirrors what the hub accepts in its routing field.
+final RegExp _idPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/-]*$');
+
+/// Returns an error for the Model field, or null when valid. Empty is valid
+/// and means `auto`.
+String? validateAiModel(String raw) {
+  final v = raw.trim();
+  if (v.isEmpty) return null;
+  if (v.length > 64) return 'Use 64 characters or fewer.';
+  if (!_idPattern.hasMatch(v))
+    return 'Use letters, numbers and / . _ : - only.';
+  return null;
+}
+
+/// Returns an error for the optional Provider field, or null when valid.
+String? validateAiProvider(String raw) {
+  final v = raw.trim();
+  if (v.isEmpty) return null;
+  if (v.length > 40) return 'Use 40 characters or fewer.';
+  if (!_idPattern.hasMatch(v))
+    return 'Use letters, numbers and / . _ : - only.';
+  return null;
+}
+
+/// Validates a custom prompt chip label.
+String? validatePromptLabel(String raw) {
+  final v = raw.trim();
+  if (v.isEmpty) return 'Enter a label.';
+  if (v.length > 32) return 'Use 32 characters or fewer.';
+  return null;
+}
+
+/// Validates a custom prompt chip instruction.
+String? validatePromptText(String raw) {
+  final v = raw.trim();
+  if (v.isEmpty) return 'Enter an instruction.';
+  if (v.length > 500) return 'Use 500 characters or fewer.';
+  return null;
+}
+
 class AiSettingsPage extends StatefulWidget {
   const AiSettingsPage({
     super.key,
@@ -36,6 +77,9 @@ class AiSettingsPageState extends State<AiSettingsPage> {
   bool? _lastOk;
   String _result = '';
 
+  /// Set only when the last failure is safe to retry; drives the Retry button.
+  Future<void> Function()? _retry;
+
   @override
   void initState() {
     super.initState();
@@ -51,6 +95,10 @@ class AiSettingsPageState extends State<AiSettingsPage> {
     _provider.dispose();
     super.dispose();
   }
+
+  bool get _inputsValid =>
+      validateAiModel(_model.text) == null &&
+      validateAiProvider(_provider.text) == null;
 
   SettingsModel _draft() => widget.settings.copyWith(
     model: _model.text.trim().isEmpty ? 'auto' : _model.text.trim(),
@@ -68,60 +116,19 @@ class AiSettingsPageState extends State<AiSettingsPage> {
   );
 
   Future<void> _addCustomPrompt() async {
-    final labelCtrl = TextEditingController();
-    final promptCtrl = TextEditingController();
     final entry = await showDialog<CustomAiPrompt>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add AI prompt chip'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            TextField(
-              controller: labelCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Chip label (e.g. Hinglish → EN)',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: promptCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Instruction (sent only when tapped)',
-              ),
-              maxLines: 2,
-            ),
-          ],
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final l = labelCtrl.text.trim();
-              final p = promptCtrl.text.trim();
-              if (l.isNotEmpty && p.isNotEmpty) {
-                Navigator.of(ctx).pop(CustomAiPrompt(label: l, prompt: p));
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (_) => const _CustomPromptDialog(),
     );
-    labelCtrl.dispose();
-    promptCtrl.dispose();
-    if (entry != null) {
-      final next = List<CustomAiPrompt>.from(widget.settings.customAiPrompts)
-        ..removeWhere((x) => x.label.toLowerCase() == entry.label.toLowerCase())
-        ..add(entry);
-      await widget.onChanged(widget.settings.copyWith(customAiPrompts: next));
-    }
+    if (entry == null || !mounted) return;
+    final next = List<CustomAiPrompt>.from(widget.settings.customAiPrompts)
+      ..removeWhere((x) => x.label.toLowerCase() == entry.label.toLowerCase())
+      ..add(entry);
+    await widget.onChanged(widget.settings.copyWith(customAiPrompts: next));
   }
 
   Future<void> _save() async {
+    if (!_inputsValid) return;
     await widget.onChanged(_draft());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -129,20 +136,41 @@ class AiSettingsPageState extends State<AiSettingsPage> {
     );
   }
 
+  void _begin() => setState(() {
+    _busy = true;
+    _result = '';
+    _lastOk = null;
+    _retry = null;
+  });
+
+  void _settle({
+    required bool ok,
+    required String message,
+    Future<void> Function()? retry,
+  }) => setState(() {
+    _lastOk = ok;
+    _result = message;
+    _retry = retry;
+  });
+
   Future<void> _testWarm() async {
-    setState(() {
-      _busy = true;
-      _result = '';
-      _lastOk = null;
-    });
+    _begin();
     final client = _clientFor(_draft());
     try {
       final ok = await client.warmUp();
       if (!mounted) return;
-      setState(() {
-        _lastOk = ok;
-        _result = ok ? 'Hub warm ping succeeded — endpoint reachable.' : 'Hub warm ping failed. Check the build configuration and connection.';
-      });
+      _settle(
+        ok: ok,
+        message: ok ? 'Hub warm ping succeeded — endpoint reachable.' : 'Hub warm ping failed. Check the build configuration and connection.',
+        retry: ok ? null : _testWarm,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _settle(
+        ok: false,
+        message: 'Connection test failed. Please retry.',
+        retry: _testWarm,
+      );
     } finally {
       client.close();
       if (mounted) setState(() => _busy = false);
@@ -150,11 +178,7 @@ class AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   Future<void> _testWrite() async {
-    setState(() {
-      _busy = true;
-      _result = '';
-      _lastOk = null;
-    });
+    _begin();
     final draft = _draft();
     final client = _clientFor(draft);
     try {
@@ -171,22 +195,21 @@ class AiSettingsPageState extends State<AiSettingsPage> {
         ),
       );
       if (!mounted) return;
-      setState(() {
-        _lastOk = true;
-        _result = 'Fixed: ${result.text}';
-      });
+      _settle(ok: true, message: 'Fixed: ${result.text}');
     } on AiHubException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _lastOk = false;
-        _result = e.userMessage;
-      });
-    } catch (e) {
+      _settle(
+        ok: false,
+        message: e.userMessage,
+        retry: e.isRetryable ? _testWrite : null,
+      );
+    } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _lastOk = false;
-        _result = 'Unexpected error: $e';
-      });
+      _settle(
+        ok: false,
+        message: 'Something went wrong. Please retry.',
+        retry: _testWrite,
+      );
     } finally {
       client.close();
       if (mounted) setState(() => _busy = false);
@@ -199,6 +222,8 @@ class AiSettingsPageState extends State<AiSettingsPage> {
     final scheme = Theme.of(context).colorScheme;
     final configured = settings.hasAiConfig;
     final statusColor = configured ? AppPalette.success : AppPalette.warning;
+    final modelError = validateAiModel(_model.text);
+    final providerError = validateAiProvider(_provider.text);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -212,21 +237,34 @@ class AiSettingsPageState extends State<AiSettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
+                // Wrap (not Row) so badge, pill and App ID reflow on narrow
+                // phones instead of overflowing.
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 6,
                   children: <Widget>[
-                    TgIconBadge(icon: Icons.auto_awesome, color: statusColor),
-                    const SizedBox(width: 10),
+                    ExcludeSemantics(
+                      child: TgIconBadge(
+                        icon: Icons.auto_awesome,
+                        color: statusColor,
+                      ),
+                    ),
                     TgStatusPill(
                       label: configured ? 'Configured' : 'Not configured',
                       color: statusColor,
                     ),
-                    const Spacer(),
-                    Text(
-                      settings.effectiveAppId,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurfaceVariant,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(
+                        settings.effectiveAppId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ],
@@ -279,23 +317,23 @@ class AiSettingsPageState extends State<AiSettingsPage> {
               children: <Widget>[
                 TextField(
                   controller: _model,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Model',
-                    hintText:
-                        'auto, hub/speed, hub/balanced, hub/intelligence…',
+                    hintText: 'auto, hub/speed, hub/balanced…',
+                    errorText: modelError,
                   ),
                   autocorrect: false,
                   enableSuggestions: false,
+                  maxLength: 64,
                   onChanged: (_) => setState(() {}),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: <Widget>[
                     for (final preset in _modelPresets)
                       ChoiceChip(
-                        visualDensity: VisualDensity.compact,
                         label: Text(
                           preset,
                           style: const TextStyle(fontSize: 12.5),
@@ -305,38 +343,49 @@ class AiSettingsPageState extends State<AiSettingsPage> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _provider,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Provider (optional)',
                     hintText: 'Leave empty to let AI Key Hub route',
+                    errorText: providerError,
                   ),
                   autocorrect: false,
                   enableSuggestions: false,
+                  maxLength: 40,
+                  onChanged: (_) => setState(() {}),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 Text('Tier', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 6),
-                SegmentedButton<String>(
-                  segments: const <ButtonSegment<String>>[
-                    ButtonSegment(value: 'fast', label: Text('Fast')),
-                    ButtonSegment(value: 'balanced', label: Text('Balanced')),
-                    ButtonSegment(value: 'smart', label: Text('Smart')),
-                  ],
-                  selected: <String>{_tier},
-                  onSelectionChanged: (values) =>
-                      setState(() => _tier = values.first),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: SegmentedButton<String>(
+                    segments: const <ButtonSegment<String>>[
+                      ButtonSegment(value: 'fast', label: Text('Fast')),
+                      ButtonSegment(value: 'balanced', label: Text('Balanced')),
+                      ButtonSegment(value: 'smart', label: Text('Smart')),
+                    ],
+                    selected: <String>{_tier},
+                    onSelectionChanged: (values) =>
+                        setState(() => _tier = values.first),
+                  ),
                 ),
               ],
             ),
           ),
         ),
 
-        // Custom prompt chips manager (existing behaviour unchanged).
+        // Custom prompt chips manager.
         TgSectionHeader(
           'Custom AI prompt chips',
           trailing: TextButton.icon(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(48, 48),
+            ),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Add'),
             onPressed: _addCustomPrompt,
@@ -357,10 +406,12 @@ class AiSettingsPageState extends State<AiSettingsPage> {
                       Column(
                         children: <Widget>[
                           ListTile(
-                            leading: Icon(
-                              Icons.auto_awesome,
-                              size: 18,
-                              color: scheme.primary,
+                            leading: ExcludeSemantics(
+                              child: Icon(
+                                Icons.auto_awesome,
+                                size: 18,
+                                color: scheme.primary,
+                              ),
                             ),
                             title: Text(item.label),
                             subtitle: Text(
@@ -390,7 +441,7 @@ class AiSettingsPageState extends State<AiSettingsPage> {
         ),
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: _busy ? null : _save,
+          onPressed: _busy || !_inputsValid ? null : _save,
           child: const Text('Save AI settings'),
         ),
         const SizedBox(height: 8),
@@ -411,22 +462,121 @@ class AiSettingsPageState extends State<AiSettingsPage> {
         if (_result.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 16),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color:
-                    (_lastOk == true ? AppPalette.success : AppPalette.danger)
-                        .withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(TgTokens.radiusMd),
-                border: Border.all(
+            child: Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
                   color:
                       (_lastOk == true ? AppPalette.success : AppPalette.danger)
-                          .withValues(alpha: 0.35),
+                          .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(TgTokens.radiusMd),
+                  border: Border.all(
+                    color:
+                        (_lastOk == true
+                                ? AppPalette.success
+                                : AppPalette.danger)
+                            .withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(_result),
+                    if (_retry != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.refresh, size: 18),
+                          label: const Text('Retry'),
+                          onPressed: _busy ? null : () => _retry!(),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              child: Text(_result),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Add-chip dialog. Owns its controllers so they are disposed only after the
+/// dialog has fully closed.
+class _CustomPromptDialog extends StatefulWidget {
+  const _CustomPromptDialog();
+
+  @override
+  State<_CustomPromptDialog> createState() => _CustomPromptDialogState();
+}
+
+class _CustomPromptDialogState extends State<_CustomPromptDialog> {
+  final _label = TextEditingController();
+  final _prompt = TextEditingController();
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _prompt.dispose();
+    super.dispose();
+  }
+
+  // Errors only appear once the user has typed, so the empty dialog is calm.
+  String? get _labelError =>
+      _label.text.isEmpty ? null : validatePromptLabel(_label.text);
+  String? get _promptError =>
+      _prompt.text.isEmpty ? null : validatePromptText(_prompt.text);
+  bool get _canSave =>
+      validatePromptLabel(_label.text) == null &&
+      validatePromptText(_prompt.text) == null;
+
+  void _save() {
+    if (!_canSave) return;
+    Navigator.of(context).pop(
+      CustomAiPrompt(label: _label.text.trim(), prompt: _prompt.text.trim()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add AI prompt chip'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          TextField(
+            controller: _label,
+            autofocus: true,
+            maxLength: 32,
+            decoration: InputDecoration(
+              labelText: 'Chip label (e.g. Hinglish → EN)',
+              errorText: _labelError,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _prompt,
+            maxLines: 2,
+            maxLength: 500,
+            decoration: InputDecoration(
+              labelText: 'Instruction (sent only when tapped)',
+              errorText: _promptError,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _canSave ? _save : null,
+          child: const Text('Save'),
+        ),
       ],
     );
   }

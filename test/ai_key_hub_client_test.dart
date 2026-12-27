@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:typegenius/core/ai/ai_key_hub_client.dart';
+
+const List<Map<String, String>> _messages = <Map<String, String>>[
+  <String, String>{'role': 'user', 'content': 'ami aj office jabo na'},
+];
 
 void main() {
   group('AiKeyHubClient contract (mirrors client_dart AiHubClient)', () {
@@ -34,12 +39,7 @@ void main() {
         );
 
         final result = await client.complete(
-          messages: const <Map<String, String>>[
-            <String, String>{
-              'role': 'user',
-              'content': 'ami aj office jabo na',
-            },
-          ],
+          messages: _messages,
           feature: 'typegenius_translate',
           maxTokens: 256,
         );
@@ -88,11 +88,7 @@ void main() {
         }),
       );
       await expectLater(
-        client.complete(
-          messages: const <Map<String, String>>[
-            <String, String>{'role': 'user', 'content': 'hi'},
-          ],
-        ),
+        client.complete(messages: _messages),
         throwsA(
           predicate<AiHubException>(
             (e) => e.code == 'AUTH_MISSING' && !e.isRetryable,
@@ -123,11 +119,7 @@ void main() {
         }),
       );
       await expectLater(
-        client.complete(
-          messages: const <Map<String, String>>[
-            <String, String>{'role': 'user', 'content': 'hi'},
-          ],
-        ),
+        client.complete(messages: _messages),
         throwsA(
           predicate<AiHubException>(
             (e) => e.code == 'AUTH_FAILED' && !e.isRetryable,
@@ -159,16 +151,91 @@ void main() {
         }),
       );
       await expectLater(
-        client.complete(
-          messages: const <Map<String, String>>[
-            <String, String>{'role': 'user', 'content': 'hi'},
-          ],
-        ),
+        client.complete(messages: _messages),
         throwsA(
           predicate<AiHubException>((e) => e.code == 'ALL_KEYS_EXHAUSTED'),
         ),
       );
       expect(calls, 3);
+    });
+
+    test('transient 429 and 408 are retryable, 400 is permanent', () async {
+      expect(
+        const AiHubException(
+          code: 'HTTP_429',
+          message: '',
+          statusCode: 429,
+        ).isRetryable,
+        isTrue,
+      );
+      expect(
+        const AiHubException(
+          code: 'HTTP_408',
+          message: '',
+          statusCode: 408,
+        ).isRetryable,
+        isTrue,
+      );
+      expect(
+        const AiHubException(
+          code: 'HTTP_400',
+          message: '',
+          statusCode: 400,
+        ).isRetryable,
+        isFalse,
+      );
+    });
+
+    test('a timeout is retried then surfaces as TIMEOUT', () async {
+      var calls = 0;
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        timeout: const Duration(milliseconds: 20),
+        maxAttempts: 2,
+        sleeper: (_) async {},
+        httpClient: MockClient((_) async {
+          calls++;
+          return Future<http.Response>.delayed(
+            const Duration(milliseconds: 200),
+            () => http.Response('{"text":"ok"}', 200),
+          );
+        }),
+      );
+      await expectLater(
+        client.complete(messages: _messages),
+        throwsA(
+          predicate<AiHubException>(
+            (e) => e.code == 'TIMEOUT' && e.isRetryable,
+          ),
+        ),
+      );
+      expect(calls, 2);
+    });
+
+    test('SocketException becomes NETWORK_ERROR and is retried', () async {
+      var calls = 0;
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        maxAttempts: 2,
+        sleeper: (_) async {},
+        httpClient: MockClient((_) async {
+          calls++;
+          throw const SocketException('Connection refused');
+        }),
+      );
+      await expectLater(
+        client.complete(messages: _messages),
+        throwsA(
+          predicate<AiHubException>(
+            (e) => e.code == 'NETWORK_ERROR' && !e.toString().contains('app-123'),
+          ),
+        ),
+      );
+      expect(calls, 2);
     });
 
     test('empty reply text is an explicit EMPTY_RESPONSE error', () async {
@@ -183,13 +250,98 @@ void main() {
         ),
       );
       await expectLater(
-        client.complete(
-          messages: const <Map<String, String>>[
-            <String, String>{'role': 'user', 'content': 'hi'},
-          ],
-        ),
+        client.complete(messages: _messages),
         throwsA(predicate<AiHubException>((e) => e.code == 'EMPTY_RESPONSE')),
       );
+    });
+
+    test('non-JSON 200 body is EMPTY_RESPONSE, not a crash', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        sleeper: (_) async {},
+        httpClient: MockClient((_) async => http.Response('<html>bad</html>', 200)),
+      );
+      await expectLater(
+        client.complete(messages: _messages),
+        throwsA(predicate<AiHubException>((e) => e.code == 'EMPTY_RESPONSE')),
+      );
+    });
+
+    test('non-string text is EMPTY_RESPONSE, never a cast error', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        sleeper: (_) async {},
+        httpClient: MockClient(
+          (_) async =>
+              http.Response(jsonEncode(<String, dynamic>{'text': 7}), 200),
+        ),
+      );
+      await expectLater(
+        client.complete(messages: _messages),
+        throwsA(
+          predicate<AiHubException>((e) => e.code == 'EMPTY_RESPONSE'),
+        ),
+      );
+    });
+
+    test('array 200 body is MALFORMED_RESPONSE, never a cast error', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        sleeper: (_) async {},
+        httpClient: MockClient((_) async => http.Response('[]', 200)),
+      );
+      await expectLater(
+        client.complete(messages: _messages),
+        throwsA(
+          predicate<AiHubException>((e) => e.code == 'MALFORMED_RESPONSE'),
+        ),
+      );
+    });
+
+    test('empty body is EMPTY_RESPONSE', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        sleeper: (_) async {},
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+      await expectLater(
+        client.complete(messages: _messages),
+        throwsA(predicate<AiHubException>((e) => e.code == 'EMPTY_RESPONSE')),
+      );
+    });
+
+    test('retry succeeds when the hub recovers', () async {
+      var calls = 0;
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        maxAttempts: 3,
+        sleeper: (_) async {},
+        httpClient: MockClient((_) async {
+          calls++;
+          if (calls < 3) {
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'error': <String, dynamic>{'code': 'TIMEOUT', 'message': 'slow'},
+              }),
+              503,
+            );
+          }
+          return http.Response(jsonEncode(<String, dynamic>{'text': 'ok'}), 200);
+        }),
+      );
+      final result = await client.complete(messages: _messages);
+      expect(result.text, 'ok');
+      expect(calls, 3);
     });
 
     test('exception text never contains the app token', () async {
@@ -201,15 +353,79 @@ void main() {
         httpClient: MockClient((_) async => http.Response('not json', 500)),
       );
       try {
-        await client.complete(
-          messages: const <Map<String, String>>[
-            <String, String>{'role': 'user', 'content': 'hi'},
-          ],
-        );
+        await client.complete(messages: _messages);
         fail('should throw');
       } on AiHubException catch (e) {
         expect(e.toString(), isNot(contains('top-secret-token')));
       }
+    });
+
+    test('hub error text has credentials redacted', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'top-secret-token',
+        sleeper: (_) async {},
+        httpClient: MockClient(
+          (_) async => http.Response(
+            jsonEncode(<String, dynamic>{
+              'error': <String, dynamic>{
+                'code': 'INTERNAL',
+                'message': 'boom for top-secret-token',
+              },
+            }),
+            500,
+          ),
+        ),
+      );
+      try {
+        await client.complete(messages: _messages);
+        fail('should throw');
+      } on AiHubException catch (e) {
+        expect(e.toString(), isNot(contains('top-secret-token')));
+        expect(e.message, contains('[redacted]'));
+      }
+    });
+
+    test('close() makes further requests fail fast', () async {
+      var calls = 0;
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        sleeper: (_) async {},
+        httpClient: MockClient((_) async {
+          calls++;
+          return http.Response(jsonEncode(<String, dynamic>{'text': 'ok'}), 200);
+        }),
+      );
+      expect(await client.complete(messages: _messages), isA<AiChatResult>());
+      client.close();
+      client.close(); // idempotent
+      expect(client.isClosed, isTrue);
+      await expectLater(
+        client.complete(messages: _messages),
+        throwsA(
+          predicate<AiHubException>((e) => e.code == 'CLIENT_CLOSED'),
+        ),
+      );
+      expect(calls, 1);
+    });
+
+    test('warmUp returns false on failure and never throws', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        httpClient: MockClient((_) async => http.Response('nope', 500)),
+      );
+      expect(await client.warmUp(), isFalse);
+      expect(await AiKeyHubClient(
+        hubUrl: ' ',
+        appId: '',
+        appToken: '',
+        httpClient: MockClient((_) async => http.Response('ok', 200)),
+      ).warmUp(), isFalse);
     });
 
     test('lowercase hub error aliases map retryability consistently', () {

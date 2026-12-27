@@ -2,31 +2,55 @@
 ///
 /// Strategy (honest scope): a dictionary of common words covers everyday
 /// sentences exactly; anything else goes through a syllable-wise phonetic
-/// fallback (consonant clusters + vowel signs). This is *not* a full
+/// fallback (consonant digraphs such as `chh`/`ddh`, vowel signs
+/// including `au`/`oi`, and a virama between consonants that a cluster
+/// needs, e.g. roman `mitra` -> মিত্র / मित्र). This is *not* a full
 /// linguistic transliterator — proper multi-word translation (e.g.
 /// "ami aj office jabo na" → "আমি আজ অফিসে যেতে পারব না।") is the job of
 /// the AI Magic Translate action, which runs through AI Key Hub.
 class TransliterationService {
   const TransliterationService();
 
-  String toBengali(String text) =>
-      _convert(text, _bengaliWords, _bnCons, _bnVowels, _bnIndependent);
-  String toHindi(String text) =>
-      _convert(text, _hindiWords, _hiCons, _hiVowels, _hiIndependent);
+  String toBengali(String text) => _convert(
+    text,
+    _bengaliWords,
+    _bnCons,
+    _bnVowels,
+    _bnIndependent,
+    _bnVirama,
+  );
+  String toHindi(String text) => _convert(
+    text,
+    _hindiWords,
+    _hiCons,
+    _hiVowels,
+    _hiIndependent,
+    _hiVirama,
+  );
 
+  // Only ASCII-letter runs are converted; digits, punctuation, spacing
+  // and any native script already present pass through untouched, so
+  // mixed input keeps its punctuation and numbers exactly.
   String _convert(
     String text,
     Map<String, String> words,
     Map<String, String> consonants,
     Map<String, String> vowelSigns,
     Map<String, String> independentVowels,
+    String virama,
   ) {
     return text.replaceAllMapped(RegExp(r"[A-Za-z']+"), (match) {
       final raw = match.group(0)!;
       final lower = raw.toLowerCase();
       final hit = words[lower];
       if (hit != null) return hit;
-      return _phonetic(lower, consonants, vowelSigns, independentVowels);
+      return _phonetic(
+        lower,
+        consonants,
+        vowelSigns,
+        independentVowels,
+        virama,
+      );
     });
   }
 
@@ -35,6 +59,7 @@ class TransliterationService {
     Map<String, String> consonants,
     Map<String, String> vowelSigns,
     Map<String, String> independentVowels,
+    String virama,
   ) {
     final out = StringBuffer();
     var i = 0;
@@ -71,6 +96,16 @@ class TransliterationService {
         if (signKey != null) {
           out.write(vowelSigns[signKey]);
           i += signKey.length;
+        } else {
+          // No vowel follows this consonant in the roman spelling, so
+          // a following consonant starts a cluster: join them with a
+          // virama (মিত্র, मित्र) instead of leaving a default vowel
+          // between them. The semi-vowels y/w are exempt — they
+          // already carry their own glide spelling.
+          final nextKey = matchKey(after, consonantKeys);
+          if (nextKey != null && nextKey != 'y' && nextKey != 'w') {
+            out.write(virama);
+          }
         }
         emittedAny = true;
         continue;
@@ -92,6 +127,8 @@ class TransliterationService {
 // ---------------------------------------------------------------- Bengali
 
 const Map<String, String> _bnCons = <String, String>{
+  'chh': 'ছ',
+  'ddh': 'ঢ',
   'kh': 'খ',
   'gh': 'ঘ',
   'ng': 'ঙ',
@@ -120,6 +157,8 @@ const Map<String, String> _bnCons = <String, String>{
   'f': 'ফ',
   'z': 'জ',
   'v': 'ভ',
+  'q': 'ক',
+  'x': 'ক্স',
 };
 
 /// Vowel signs used *after* a consonant. '' for inherent 'a' is handled by
@@ -128,6 +167,8 @@ const Map<String, String> _bnVowels = <String, String>{
   'aa': 'া',
   'ai': 'ৈ',
   'ou': 'ৌ',
+  'au': 'ৌ',
+  'oi': 'ৈ',
   'ee': 'ী',
   'oo': 'ূ',
   'a': '',
@@ -141,14 +182,19 @@ const Map<String, String> _bnIndependent = <String, String>{
   'aa': 'আ',
   'ai': 'ঐ',
   'ou': 'ঔ',
+  'au': 'ঔ',
+  'oi': 'ঐ',
   'ee': 'ঈ',
-  'oo': 'উ',
+  'oo': 'ঊ',
   'a': 'আ',
   'i': 'ই',
   'u': 'উ',
   'e': 'এ',
   'o': 'ও',
 };
+
+/// Virama (hasant) joining consonant clusters in the phonetic fallback.
+const String _bnVirama = '্';
 
 const Map<String, String> _bengaliWords = <String, String>{
   'ami': 'আমি',
@@ -222,11 +268,42 @@ const Map<String, String> _bengaliWords = <String, String>{
   'valobashi': 'ভালোবাসি',
   'sustho': 'সুস্থ',
   'osukh': 'অসুখ',
+  'ajke': 'আজকে',
+  'kalke': 'কালকে',
+  'ekhane': 'এখানে',
+  'ekhono': 'এখনো',
+  'kothay': 'কোথায়',
+  'keno': 'কেন',
+  'khub': 'খুব',
+  'beshi': 'বেশি',
+  'notun': 'নতুন',
+  'purono': 'পুরোনো',
+  'din': 'দিন',
+  'raat': 'রাত',
+  'taka': 'টাকা',
+  'poisha': 'পয়সা',
+  'ghum': 'ঘুম',
+  'bazaar': 'বাজার',
+  'bajar': 'বাজার',
+  'koto': 'কত',
+  'chhoto': 'ছোট',
+  'boro': 'বড়',
+  'chhobi': 'ছবি',
+  'bhasha': 'ভাষা',
+  'bangla': 'বাংলা',
+  'sristi': 'সৃষ্টি',
+  'srishti': 'সৃষ্টি',
+  'krishna': 'কৃষ্ণ',
+  'ddhaka': 'ঢাকা',
+  'khawa': 'খাওয়া',
+  'khaoa': 'খাওয়া',
 };
 
 // ------------------------------------------------------------------ Hindi
 
 const Map<String, String> _hiCons = <String, String>{
+  'chh': 'छ',
+  'ddh': 'ढ',
   'kh': 'ख',
   'gh': 'घ',
   'ng': 'ङ',
@@ -256,12 +333,15 @@ const Map<String, String> _hiCons = <String, String>{
   'z': 'ज',
   'v': 'व',
   'x': 'क्स',
+  'q': 'क',
 };
 
 const Map<String, String> _hiVowels = <String, String>{
   'aa': 'ा',
   'ai': 'ै',
   'ou': 'ौ',
+  'au': 'ौ',
+  'oi': 'ै',
   'ee': 'ी',
   'oo': 'ू',
   'a': '',
@@ -275,6 +355,8 @@ const Map<String, String> _hiIndependent = <String, String>{
   'aa': 'आ',
   'ai': 'ऐ',
   'ou': 'औ',
+  'au': 'औ',
+  'oi': 'ऐ',
   'ee': 'ई',
   'oo': 'ऊ',
   'a': 'अ',
@@ -283,6 +365,9 @@ const Map<String, String> _hiIndependent = <String, String>{
   'e': 'ए',
   'o': 'ओ',
 };
+
+/// Virama (halant) joining consonant clusters in the phonetic fallback.
+const String _hiVirama = '्';
 
 const Map<String, String> _hindiWords = <String, String>{
   'main': 'मैं',
@@ -348,4 +433,42 @@ const Map<String, String> _hindiWords = <String, String>{
   'karunga': 'करूँगा',
   'karenge': 'करेंगे',
   'sakte': 'सकते',
+  'aur': 'और',
+  'chhota': 'छोटा',
+  'chhoti': 'छोटी',
+  'bada': 'बड़ा',
+  'badi': 'बड़ी',
+  'kaisa': 'कैसा',
+  'kaisi': 'कैसी',
+  'bahar': 'बाहर',
+  'bhasha': 'भाषा',
+  'paisa': 'पैसा',
+  'paise': 'पैसे',
+  'din': 'दिन',
+  'saal': 'साल',
+  'mahina': 'महीना',
+  'dopahar': 'दोपहर',
+  'khaana': 'खाना',
+  'peena': 'पीना',
+  'phir': 'फिर',
+  'fir': 'फिर',
+  'kabhi': 'कभी',
+  'kyon': 'क्यों',
+  'kyunki': 'क्योंकि',
+  'yeh': 'यह',
+  'ye': 'यह',
+  'hai': 'है',
+  'hain': 'हैं',
+  'tha': 'था',
+  'thi': 'थी',
+  'raha': 'रहा',
+  'rahi': 'रही',
+  'rahe': 'रहे',
+  'kar': 'कर',
+  'kiya': 'किया',
+  'hua': 'हुआ',
+  'krishna': 'कृष्ण',
+  'srishti': 'सृष्टि',
+  'ab': 'अब',
+  'kidhar': 'किधर',
 };

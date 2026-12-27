@@ -231,7 +231,8 @@ void main() {
         client.complete(messages: _messages),
         throwsA(
           predicate<AiHubException>(
-            (e) => e.code == 'NETWORK_ERROR' && !e.toString().contains('app-123'),
+            (e) =>
+                e.code == 'NETWORK_ERROR' && !e.toString().contains('app-123'),
           ),
         ),
       );
@@ -261,7 +262,9 @@ void main() {
         appId: 'app-123',
         appToken: 'tok',
         sleeper: (_) async {},
-        httpClient: MockClient((_) async => http.Response('<html>bad</html>', 200)),
+        httpClient: MockClient(
+          (_) async => http.Response('<html>bad</html>', 200),
+        ),
       );
       await expectLater(
         client.complete(messages: _messages),
@@ -282,9 +285,7 @@ void main() {
       );
       await expectLater(
         client.complete(messages: _messages),
-        throwsA(
-          predicate<AiHubException>((e) => e.code == 'EMPTY_RESPONSE'),
-        ),
+        throwsA(predicate<AiHubException>((e) => e.code == 'EMPTY_RESPONSE')),
       );
     });
 
@@ -331,12 +332,18 @@ void main() {
           if (calls < 3) {
             return http.Response(
               jsonEncode(<String, dynamic>{
-                'error': <String, dynamic>{'code': 'TIMEOUT', 'message': 'slow'},
+                'error': <String, dynamic>{
+                  'code': 'TIMEOUT',
+                  'message': 'slow',
+                },
               }),
               503,
             );
           }
-          return http.Response(jsonEncode(<String, dynamic>{'text': 'ok'}), 200);
+          return http.Response(
+            jsonEncode(<String, dynamic>{'text': 'ok'}),
+            200,
+          );
         }),
       );
       final result = await client.complete(messages: _messages);
@@ -396,7 +403,10 @@ void main() {
         sleeper: (_) async {},
         httpClient: MockClient((_) async {
           calls++;
-          return http.Response(jsonEncode(<String, dynamic>{'text': 'ok'}), 200);
+          return http.Response(
+            jsonEncode(<String, dynamic>{'text': 'ok'}),
+            200,
+          );
         }),
       );
       expect(await client.complete(messages: _messages), isA<AiChatResult>());
@@ -405,9 +415,7 @@ void main() {
       expect(client.isClosed, isTrue);
       await expectLater(
         client.complete(messages: _messages),
-        throwsA(
-          predicate<AiHubException>((e) => e.code == 'CLIENT_CLOSED'),
-        ),
+        throwsA(predicate<AiHubException>((e) => e.code == 'CLIENT_CLOSED')),
       );
       expect(calls, 1);
     });
@@ -420,12 +428,15 @@ void main() {
         httpClient: MockClient((_) async => http.Response('nope', 500)),
       );
       expect(await client.warmUp(), isFalse);
-      expect(await AiKeyHubClient(
-        hubUrl: ' ',
-        appId: '',
-        appToken: '',
-        httpClient: MockClient((_) async => http.Response('ok', 200)),
-      ).warmUp(), isFalse);
+      expect(
+        await AiKeyHubClient(
+          hubUrl: ' ',
+          appId: '',
+          appToken: '',
+          httpClient: MockClient((_) async => http.Response('ok', 200)),
+        ).warmUp(),
+        isFalse,
+      );
     });
 
     test('lowercase hub error aliases map retryability consistently', () {

@@ -44,7 +44,10 @@ void main() {
       expect(body['eco'], isTrue);
       expect(body['tier'], 'fast');
       expect(body['model'], 'hub/speed');
-      expect(body['max_tokens'], AiAction.fixGrammar.maxTokensFor('i has a pen'));
+      expect(
+        body['max_tokens'],
+        AiAction.fixGrammar.maxTokensFor('i has a pen'),
+      );
       final messages = body['messages'] as List<dynamic>;
       expect(messages, hasLength(2));
       expect(messages.first['role'], 'system');
@@ -56,36 +59,38 @@ void main() {
       expect(messages.last['content'], 'i has a pen');
     });
 
-    test('translate maps the action and the target language into the prompt',
-        () async {
-      late http.Request captured;
-      final client = AiKeyHubClient(
-        hubUrl: 'https://example.supabase.co',
-        appId: 'app-123',
-        appToken: 'secret-token',
-        httpClient: MockClient((request) async {
-          captured = request;
-          return http.Response(
-            jsonEncode(<String, dynamic>{'text': 'আমি আজ অফিসে যাব।'}),
-            200,
-            headers: <String, String>{'content-type': 'application/json'},
-          );
-        }),
-      );
-      final service = AiKeyHubWritingService(client);
+    test(
+      'translate maps the action and the target language into the prompt',
+      () async {
+        late http.Request captured;
+        final client = AiKeyHubClient(
+          hubUrl: 'https://example.supabase.co',
+          appId: 'app-123',
+          appToken: 'secret-token',
+          httpClient: MockClient((request) async {
+            captured = request;
+            return http.Response(
+              jsonEncode(<String, dynamic>{'text': 'আমি আজ অফিসে যাব।'}),
+              200,
+              headers: <String, String>{'content-type': 'application/json'},
+            );
+          }),
+        );
+        final service = AiKeyHubWritingService(client);
 
-      await service.rewrite(
-        AiAction.translate,
-        'ami aj office jabo',
-        targetLanguage: AppLanguage.bengali,
-      );
+        await service.rewrite(
+          AiAction.translate,
+          'ami aj office jabo',
+          targetLanguage: AppLanguage.bengali,
+        );
 
-      final body = jsonDecode(captured.body) as Map<String, dynamic>;
-      expect(body['feature'], 'typegenius_translate');
-      final messages = body['messages'] as List<dynamic>;
-      expect(messages.first['content'], contains('বাংলা'));
-      expect(messages.last['content'], 'ami aj office jabo');
-    });
+        final body = jsonDecode(captured.body) as Map<String, dynamic>;
+        expect(body['feature'], 'typegenius_translate');
+        final messages = body['messages'] as List<dynamic>;
+        expect(messages.first['content'], contains('বাংলা'));
+        expect(messages.last['content'], 'ami aj office jabo');
+      },
+    );
 
     test('input is trimmed before it is sent', () async {
       late http.Request captured;
@@ -124,7 +129,10 @@ void main() {
         appToken: 'secret-token',
         httpClient: MockClient((_) async {
           calls++;
-          return http.Response(jsonEncode(<String, dynamic>{'text': 'ok'}), 200);
+          return http.Response(
+            jsonEncode(<String, dynamic>{'text': 'ok'}),
+            200,
+          );
         }),
       );
       final service = AiKeyHubWritingService(client);
@@ -140,40 +148,44 @@ void main() {
       expect(calls, 0);
     });
 
-    test('hub failures surface without leaking the token or the input',
-        () async {
-      const secret = 'top-secret-token';
-      final client = AiKeyHubClient(
-        hubUrl: 'https://example.supabase.co',
-        appId: 'app-123',
-        appToken: secret,
-        httpClient: MockClient(
-          (_) async => http.Response(
-            jsonEncode(<String, dynamic>{
-              'error': <String, dynamic>{
-                'code': 'AUTH_FAILED',
-                'message': 'invalid $secret',
-              },
-            }),
-            401,
+    test(
+      'hub failures surface without leaking the token or the input',
+      () async {
+        const secret = 'top-secret-token';
+        final client = AiKeyHubClient(
+          hubUrl: 'https://example.supabase.co',
+          appId: 'app-123',
+          appToken: secret,
+          httpClient: MockClient(
+            (_) async => http.Response(
+              jsonEncode(<String, dynamic>{
+                'error': <String, dynamic>{
+                  'code': 'AUTH_FAILED',
+                  'message': 'invalid $secret',
+                },
+              }),
+              401,
+            ),
           ),
-        ),
-      );
-      final service = AiKeyHubWritingService(client);
+        );
+        final service = AiKeyHubWritingService(client);
 
-      await expectLater(
-        service.rewrite(
-          AiAction.professional,
-          'my private draft text',
-          targetLanguage: AppLanguage.english,
-        ),
-        throwsA(predicate<AiHubException>((e) {
-          final flat = '${e.code} ${e.message} ${e.userMessage} $e';
-          return !flat.contains(secret) &&
-              !flat.contains('my private draft text');
-        })),
-      );
-    });
+        await expectLater(
+          service.rewrite(
+            AiAction.professional,
+            'my private draft text',
+            targetLanguage: AppLanguage.english,
+          ),
+          throwsA(
+            predicate<AiHubException>((e) {
+              final flat = '${e.code} ${e.message} ${e.userMessage} $e';
+              return !flat.contains(secret) &&
+                  !flat.contains('my private draft text');
+            }),
+          ),
+        );
+      },
+    );
 
     test('close() releases the client and blocks further rewrites', () async {
       var calls = 0;
@@ -183,7 +195,10 @@ void main() {
         appToken: 'secret-token',
         httpClient: MockClient((_) async {
           calls++;
-          return http.Response(jsonEncode(<String, dynamic>{'text': 'ok'}), 200);
+          return http.Response(
+            jsonEncode(<String, dynamic>{'text': 'ok'}),
+            200,
+          );
         }),
       );
       final service = AiKeyHubWritingService(client);
@@ -202,9 +217,7 @@ void main() {
           'another sentence',
           targetLanguage: AppLanguage.english,
         ),
-        throwsA(
-          predicate<AiHubException>((e) => e.code == 'CLIENT_CLOSED'),
-        ),
+        throwsA(predicate<AiHubException>((e) => e.code == 'CLIENT_CLOSED')),
       );
       expect(calls, 1);
     });

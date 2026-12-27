@@ -63,8 +63,10 @@ class AiHubException implements Exception {
     'TIMEOUT' => 'AI Hub did not respond in time. Check your connection.',
     'NETWORK_ERROR' => 'No connection to AI Hub. Typing still works offline.',
     'EMPTY_RESPONSE' => 'AI Hub returned an empty reply. Please retry.',
-    'MALFORMED_RESPONSE' => 'AI Hub returned an unreadable reply. Please retry.',
-    'INVALID_ARGUMENT' => 'That request was empty or invalid. Please try again.',
+    'MALFORMED_RESPONSE' =>
+      'AI Hub returned an unreadable reply. Please retry.',
+    'INVALID_ARGUMENT' =>
+      'That request was empty or invalid. Please try again.',
     'CLIENT_CLOSED' => 'The AI connection was already closed. Please retry.',
     'ALL_KEYS_EXHAUSTED' || 'all_providers_failed' =>
       'No AI provider is available right now. Please retry.',
@@ -173,9 +175,7 @@ class AiKeyHubClient {
     if (hubUrl.trim().isEmpty) return false;
     try {
       final uri = Uri.parse('${normalizeEndpoint(hubUrl)}?warm=1');
-      final response = await _http
-          .get(uri)
-          .timeout(const Duration(seconds: 8));
+      final response = await _http.get(uri).timeout(const Duration(seconds: 8));
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;
@@ -303,7 +303,9 @@ class AiKeyHubClient {
       );
     }
     final usage = map['usage'];
-    final total = usage is Map ? (usage['total_tokens'] as num?)?.toInt() ?? 0 : 0;
+    final total = usage is Map
+        ? (usage['total_tokens'] as num?)?.toInt() ?? 0
+        : 0;
     return AiChatResult(
       text: text,
       model: map['model'] is String ? map['model'] as String : '',

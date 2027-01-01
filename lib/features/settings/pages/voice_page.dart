@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:tinyasr_kit/tinyasr_kit.dart' as tinyasr;
 
 import '../../../core/settings/settings_model.dart';
 import '../../../core/theme/app_theme.dart';
@@ -11,15 +14,32 @@ String voiceLocaleTag(AppLanguage language) => switch (language) {
   AppLanguage.hindi => 'hi-IN',
 };
 
+/// Display name of the shared download pack for a language.
+String voicePackLabel(AppLanguage language) => switch (language) {
+  AppLanguage.english => 'English + Russian + Ukrainian pack',
+  AppLanguage.bengali => 'Bengali pack',
+  AppLanguage.hindi => 'Hindi + Marathi + Urdu pack',
+};
+
+enum _PackState { checking, missing, downloading, ready, error }
+
+class _PackStatus {
+  _PackState state = _PackState.checking;
+  String? error;
+  int sizeBytes = 0;
+}
+
 class VoiceSettingsPage extends StatefulWidget {
   const VoiceSettingsPage({
     super.key,
     required this.settings,
     required this.onRequestMic,
+    required this.onChanged,
   });
 
   final SettingsModel settings;
   final Future<bool> Function() onRequestMic;
+  final Future<void> Function(SettingsModel) onChanged;
 
   @override
   State<VoiceSettingsPage> createState() => _VoiceSettingsPageState();
@@ -36,7 +56,127 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
   /// Set when the request itself failed; the user can retry safely.
   String? _requestError;
 
+  final tinyasr.ModelManager _manager = tinyasr.ModelManager();
+  final Map<AppLanguage, _PackStatus> _packs = {
+    for (final lang in AppLanguage.values) lang: _PackStatus(),
+  };
+  bool _downloadingAll = false;
+
   SettingsModel get settings => widget.settings;
+
+  static const _packLanguages = AppLanguage.values;
+
+  @override
+  void initState() {
+    super.initState();
+    if (settings.voiceEngine == 'offline') _refreshStatuses();
+  }
+
+  @override
+  void dispose() {
+    _manager.dispose();
+    super.dispose();
+  }
+
+  int _libraryVersion() {
+    try {
+      return tinyasr.TinyAsrModels.libraryVersion();
+    } on Object {
+      // Widget tests and non-Android hosts have no native library; the
+      // current model files are all version 10.
+      return 10;
+    }
+  }
+
+  Future<void> _refreshStatuses() async {
+    final version = _libraryVersion();
+    for (final lang in _packLanguages) {
+      if (!mounted) return;
+      setState(() => _packs[lang]!.state = _PackState.checking);
+      try {
+        final status = await _manager.statusOf(
+          lang.code,
+          libraryVersion: version,
+        );
+        if (!mounted) return;
+        setState(() {
+          final pack = _packs[lang]!;
+          if (status == null) {
+            pack
+              ..state = _PackState.missing
+              ..sizeBytes = 0;
+          } else {
+            pack
+              ..state = _PackState.ready
+              ..sizeBytes = File(status.path).lengthSync()
+              ..error = null;
+          }
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          final pack = _packs[lang]!;
+          pack
+            ..state = _PackState.error
+            ..error = 'check failed: $e';
+        });
+      }
+    }
+  }
+
+  Future<void> _download(AppLanguage lang) async {
+    setState(() {
+      final pack = _packs[lang]!;
+      pack.state = _PackState.downloading;
+      pack.error = null;
+    });
+    try {
+      await _manager.ensureSpeech(lang.code, libraryVersion: _libraryVersion());
+      if (!mounted) return;
+      final status = await _manager.statusOf(
+        lang.code,
+        libraryVersion: _libraryVersion(),
+      );
+      if (!mounted) return;
+      setState(() {
+        final pack = _packs[lang]!;
+        pack
+          ..state = _PackState.ready
+          ..sizeBytes = status == null ? 0 : File(status.path).lengthSync();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        final pack = _packs[lang]!;
+        pack
+          ..state = _PackState.error
+          ..error = '$e';
+      });
+    }
+  }
+
+  Future<void> _downloadAll() async {
+    if (_downloadingAll) return;
+    setState(() => _downloadingAll = true);
+    for (final lang in _packLanguages) {
+      await _download(lang);
+    }
+    if (mounted) setState(() => _downloadingAll = false);
+  }
+
+  Future<void> _removeAll() async {
+    final version = _libraryVersion();
+    for (final lang in _packLanguages) {
+      await _manager.uninstall(lang.code, libraryVersion: version);
+    }
+    await _refreshStatuses();
+  }
+
+  Future<void> _setEngine(String engine) async {
+    if (settings.voiceEngine == engine) return;
+    await widget.onChanged(settings.copyWith(voiceEngine: engine));
+    if (engine == 'offline') await _refreshStatuses();
+  }
 
   Future<void> _requestMic() async {
     if (_requesting) return;
@@ -70,66 +210,290 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final locale = voiceLocaleTag(settings.language);
-
-    final (pillLabel, pillColor, pillIcon) = switch (_micGranted) {
-      true => ('Allowed', AppPalette.success, Icons.mic_none),
-      false => ('Blocked', AppPalette.danger, Icons.mic_off),
-      null => ('Not checked', AppPalette.warning, Icons.mic_none),
-    };
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-      children: <Widget>[
-        // Header with live mic-permission status pill.
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    TgIconBadge(icon: Icons.mic_none, color: scheme.primary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Voice typing',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Semantics(
-                      container: true,
-                      label: 'Microphone status: $pillLabel',
-                      child: ExcludeSemantics(
-                        child: TgStatusPill(
-                          label: pillLabel,
-                          color: pillColor,
-                          icon: pillIcon,
+  Widget _engineOption({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String engine,
+    required ColorScheme scheme,
+  }) {
+    final selected = settings.voiceEngine == engine;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$title, ${selected ? 'selected' : 'not selected'}',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+        child: InkWell(
+          onTap: () => _setEngine(engine),
+          borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: selected
+                  ? scheme.primary.withValues(alpha: 0.10)
+                  : scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+              border: Border.all(
+                color: selected
+                    ? scheme.primary.withValues(alpha: 0.45)
+                    : scheme.outlineVariant,
+                width: selected ? 1.6 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  'Voice typing uses Android\'s built-in speech recognition and '
-                  'works without AI Key Hub. Microphone permission is asked only '
-                  'when you tap the mic key — nothing is recorded in the background.\n\n'
-                  'For the best Bengali typing, turn on “Google Voice Typing” in '
-                  'Android keyboard settings. The mic key then opens it and '
-                  'returns here when you finish.',
-                  style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                const SizedBox(width: 8),
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _packRow(AppLanguage lang, ColorScheme scheme) {
+    final pack = _packs[lang]!;
+    final sizeMb = (pack.sizeBytes / (1024 * 1024)).toStringAsFixed(1);
+    final (trailing, subtitle) = switch (pack.state) {
+      _PackState.checking => (
+        const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        'Checking…',
+      ),
+      _PackState.downloading => (
+        const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        'Downloading… keep the app open',
+      ),
+      _PackState.ready => (
+        Icon(Icons.check_circle, color: scheme.primary),
+        'Ready — $sizeMb MB on disk',
+      ),
+      _PackState.missing => (
+        TextButton(
+          onPressed: () => _download(lang),
+          child: const Text('Download'),
+        ),
+        voicePackLabel(lang),
+      ),
+      _PackState.error => (
+        TextButton(
+          onPressed: () => _download(lang),
+          child: const Text('Retry'),
+        ),
+        pack.error ?? 'Something failed',
+      ),
+    };
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      leading: Icon(
+        Icons.download_for_offline_outlined,
+        color: scheme.onSurfaceVariant,
+      ),
+      title: Text(lang.label),
+      subtitle: Text(subtitle),
+      trailing: trailing,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final locale = voiceLocaleTag(settings.language);
+    final offline = settings.voiceEngine == 'offline';
+
+    final (pillLabel, pillColor, pillIcon) = switch (_micGranted) {
+      true => ('Allowed', AppPalette.success, Icons.mic_none),
+      false => ('Blocked', AppPalette.danger, Icons.mic_off),
+      null => ('Not checked', scheme.onSurfaceVariant, Icons.mic_none),
+    };
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const TgSectionHeader('Voice typing'),
+        Semantics(
+          container: true,
+          label: _micGranted == null
+              ? 'Microphone status: Not checked'
+              : _micGranted == true
+              ? 'Microphone status: Allowed'
+              : 'Microphone status: Blocked',
+          child: TgSettingsGroup(
+            children: <Widget>[
+              TgSettingsTile(
+                icon: pillIcon,
+                title: 'Microphone',
+                subtitle: switch (_micGranted) {
+                  true => 'Granted — the mic key can dictate',
+                  false => 'Denied — allow it to use voice typing',
+                  null => 'Tap below to allow the microphone',
+                },
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pillColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(TgTokens.radiusLg),
+                  ),
+                  child: Text(
+                    pillLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: pillColor,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 12),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              offline
+                  ? 'Voice typing runs fully on-device with tinyasr (open '
+                        'models) — your audio never leaves the phone, no account '
+                        'or network needed. Models download once (~30–38 MB per '
+                        'language) and are stored on this device.\n\n'
+                        'Tap 🎤 on the keyboard, speak, and tap it again to '
+                        'finish. English, Bengali and Hindi are supported.'
+                  : 'Voice typing uses Android\'s built-in speech recognition and '
+                        'works without AI Key Hub. Microphone permission is asked only '
+                        'when you tap the mic key — nothing is recorded in the background.\n\n'
+                        'For the best Bengali typing, turn on “Google Voice Typing” in '
+                        'Android keyboard settings. The mic key then opens it and '
+                        'returns here when you finish.',
+              style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // ------------------------------------------------------- engine picker
+        TgSectionHeader('Voice engine'),
+        _engineOption(
+          icon: Icons.graphic_eq,
+          title: 'Google voice typing',
+          subtitle:
+              'Android system recognizer. Best effort per language; audio '
+              'goes to Google when not available on-device.',
+          engine: 'google',
+          scheme: scheme,
+        ),
+        _engineOption(
+          icon: Icons.offline_bolt,
+          title: 'Offline — tinyasr (on-device)',
+          subtitle:
+              'Open on-device models (~30–38 MB per language). No network, '
+              'no account, nothing leaves the phone.',
+          engine: 'offline',
+          scheme: scheme,
+        ),
+        if (offline) ...<Widget>[
+          const SizedBox(height: 6),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+                  child: Text(
+                    'Offline models',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text(
+                    'Download once on Wi-Fi. The Bengali and Hindi packs also '
+                    'serve nearby languages; the English pack covers English, '
+                    'Russian and Ukrainian.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: scheme.onSurfaceVariant,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+                for (final lang in _packLanguages) _packRow(lang, scheme),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: _downloadingAll ? null : _downloadAll,
+                        icon: const Icon(Icons.download, size: 18),
+                        label: Text(
+                          _downloadingAll ? 'Downloading…' : 'Download all',
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _removeAll,
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('Remove models'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 18),
 
         // Real recognition locale the keyboard will use.
         TgSectionHeader('Recognition language'),
@@ -152,7 +516,7 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
                   ),
                 ),
                 child: Text(
-                  locale,
+                  offline ? settings.language.code : locale,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,

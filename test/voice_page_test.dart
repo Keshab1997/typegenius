@@ -23,8 +23,14 @@ void main() {
             requests++;
             return completer.future;
           },
+          onChanged: (_) async {},
         ),
       ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Allow microphone'),
+      120,
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Allow microphone'));
     await tester.pump();
@@ -36,6 +42,12 @@ void main() {
     completer.complete(false);
     await tester.pumpAndSettle();
     expect(find.text('Allow microphone'), findsOneWidget);
+    // The status pill sits at the top of the list; jump back up to it.
+    await tester.scrollUntilVisible(
+      find.text('Blocked'),
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Blocked'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
@@ -49,6 +61,7 @@ void main() {
         home: VoiceSettingsPage(
           settings: const SettingsModel(),
           onRequestMic: () async => true,
+          onChanged: (_) async {},
         ),
       ),
     );

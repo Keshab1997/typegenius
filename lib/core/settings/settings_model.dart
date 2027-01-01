@@ -94,6 +94,7 @@ class SettingsModel {
     this.autocorrect = true,
     this.clipboardHistoryEnabled = true,
     this.onboardingDone = false,
+    this.voiceEngine = 'google',
     // AI Key Hub (Connected App) configuration materialised from the
     // build-time defaults (see AiHubDefaults) at load. Users never type
     // credentials into Settings; the token comes from a dart-define /
@@ -136,6 +137,10 @@ class SettingsModel {
   final bool autocorrect;
   final bool clipboardHistoryEnabled;
   final bool onboardingDone;
+
+  /// Which engine the keyboard mic uses: 'google' (Android speech recognizer)
+  /// or 'offline' (on-device tinyasr models, downloaded on demand).
+  final String voiceEngine;
 
   final String hubUrl;
   final String appId;
@@ -207,6 +212,7 @@ class SettingsModel {
     bool? autocorrect,
     bool? clipboardHistoryEnabled,
     bool? onboardingDone,
+    String? voiceEngine,
     String? hubUrl,
     String? appId,
     String? appToken,
@@ -246,6 +252,7 @@ class SettingsModel {
       clipboardHistoryEnabled:
           clipboardHistoryEnabled ?? this.clipboardHistoryEnabled,
       onboardingDone: onboardingDone ?? this.onboardingDone,
+      voiceEngine: voiceEngine ?? this.voiceEngine,
       hubUrl: hubUrl ?? this.hubUrl,
       appId: appId ?? this.appId,
       appToken: appToken ?? this.appToken,
@@ -289,6 +296,7 @@ class SettingsModel {
     'autocorrect': autocorrect,
     'clipboardHistoryEnabled': clipboardHistoryEnabled,
     'onboardingDone': onboardingDone,
+    'voiceEngine': voiceEngine,
     'hubUrl': hubUrl,
     'appId': appId,
     'appToken': appToken,
@@ -380,6 +388,7 @@ class SettingsModel {
       autocorrect: json['autocorrect'] as bool? ?? true,
       clipboardHistoryEnabled: json['clipboardHistoryEnabled'] as bool? ?? true,
       onboardingDone: json['onboardingDone'] as bool? ?? false,
+      voiceEngine: (json['voiceEngine'] as String?) == 'offline' ? 'offline' : 'google',
       hubUrl: json['hubUrl'] as String? ?? '',
       appId: json['appId'] as String? ?? '',
       appToken: json['appToken'] as String? ?? '',

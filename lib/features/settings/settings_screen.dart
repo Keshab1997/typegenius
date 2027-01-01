@@ -115,6 +115,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SettingsPage.voice => VoiceSettingsPage(
           settings: settings,
           onRequestMic: widget.imeBridge.requestMicrophonePermission,
+          onChanged: widget.onChanged,
         ),
         SettingsPage.privacy => const PrivacySettingsPage(),
         SettingsPage.about => const AboutSettingsPage(),

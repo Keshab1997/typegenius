@@ -18,6 +18,12 @@ dependencies:
   # service abstraction instead.
   http: ^1.2.0
   shared_preferences: ^2.3.0
+  # On-device offline speech recognition (Rust C API via dart:ffi) + model
+  # download manager. Android packages libtinyasr_kit_native.so automatically.
+  tinyasr_kit:
+    git:
+      url: https://github.com/Keshab1997/tinyasr_kit.git
+      ref: main
 
 dev_dependencies:
   flutter_test:

@@ -45,6 +45,11 @@ internal fun TypeGeniusIME.startVoice() {
         showKeyboard()
         return
     }
+    // Offline engine: the Kotlin side captures audio itself (no Google).
+    if (cfg.voiceEngine == "offline") {
+        startOfflineVoice()
+        return
+    }
     // Google's own voice typing is the closest match to Gboard; our panel is the fallback.
     if (switchToGoogleVoiceTyping()) return
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {

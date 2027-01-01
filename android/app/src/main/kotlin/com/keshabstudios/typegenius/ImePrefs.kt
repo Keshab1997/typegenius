@@ -9,6 +9,7 @@ import org.json.JSONObject
  *  Flutter app writes (`flutter.settings_json` in FlutterSharedPreferences). */
 data class ImeSettings(
     val language: String = "en",
+    val voiceEngine: String = "google", // "google" (Android recognizer) or "offline" (tinyasr on-device)
     val bnInputMode: String = "phonetic", // "phonetic" (ABC->বাংলা) or "native" (কখ)
     val hiInputMode: String = "phonetic", // "phonetic" (ABC->हिन्दी) or "native" (कख)
     val oneHandedMode: String = "OFF", // "OFF", "LEFT", "RIGHT"
@@ -86,6 +87,8 @@ object ImePrefs {
             val json = JSONObject(raw)
             ImeSettings(
                 language = json.strictString("language", "en").takeIf { it in setOf("en", "bn", "hi") } ?: "en",
+                voiceEngine = json.strictString("voiceEngine", "google")
+                    .takeIf { it == "google" || it == "offline" } ?: "google",
                 bnInputMode = json.strictString("bnInputMode", "phonetic")
                     .takeIf { it == "phonetic" || it == "native" } ?: "phonetic",
                 hiInputMode = json.strictString("hiInputMode", "phonetic")

@@ -172,6 +172,13 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
     }
     internal val voice by lazy { VoiceController(this) }
+    internal val offlineVoice by lazy { OfflineVoiceController(this) }
+
+    /** Stops whichever voice engine is active (Google recognizer or offline tinyasr). */
+    internal fun stopVoiceEngines() {
+        voice.stop()
+        offlineVoice.stop()
+    }
 
     // ------------------------------------------------------------ lifecycle
 
@@ -238,7 +245,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         cachedRecentWords = ImePrefs.recentWords(this).toMutableList()
         sensitive = attribute?.let { isSensitive(it) } ?: false
         if (!restarting || sensitive) {
-            voice.stop()
+            stopVoiceEngines()
             if (currentKind == PanelKind.VOICE) showKeyboard()
         }
         // A spelling result must never be applied to another field.
@@ -331,19 +338,19 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        voice.stop()
+        stopVoiceEngines()
         super.onFinishInputView(finishingInput)
     }
 
     override fun onWindowHidden() {
         // Never keep the microphone open behind a hidden keyboard.
-        voice.stop()
+        stopVoiceEngines()
         if (currentKind == PanelKind.VOICE) showKeyboard()
         super.onWindowHidden()
     }
 
     override fun onFinishInput() {
-        voice.stop()
+        stopVoiceEngines()
         stopDeleteRepeat()
         persistHabitsIfDirty()
         super.onFinishInput()
@@ -365,7 +372,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
         }
         mainHandler.removeCallbacksAndMessages(null)
         deleteHandler.removeCallbacksAndMessages(null)
-        voice.stop()
+        stopVoiceEngines()
         super.onDestroy()
     }
 
@@ -712,7 +719,7 @@ class TypeGeniusIME : InputMethodService(), KeyListener {
 
     internal fun showPanel(view: View, kind: PanelKind, animate: Boolean = true) {
         val container = panelContainer ?: return
-        if (kind != PanelKind.VOICE) voice.stop()
+        if (kind != PanelKind.VOICE) stopVoiceEngines()
         currentKind = kind
         syncToolbarActiveHighlights()
         val targetHeight = if (kind == PanelKind.AI || kind == PanelKind.SPELL) {

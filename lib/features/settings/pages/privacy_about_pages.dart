@@ -43,8 +43,9 @@ class PrivacySettingsPage extends StatelessWidget {
   static const _voiceAndControls = <(IconData, String)>[
     (
       Icons.mic,
-      'Voice typing uses Android\'s system speech recogniser; audio is '
-          'handled by Android/Google services per your device settings.',
+      'Voice typing uses Android\'s system speech recogniser by default. '
+          'If you choose the offline engine (tinyasr), audio is processed '
+          'entirely on-device and never leaves the phone.',
     ),
     (
       Icons.delete_sweep,

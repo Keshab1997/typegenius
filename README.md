@@ -96,9 +96,13 @@ writes and Dart reads back (`flutter.clipboardHistory`).
 - **Clipboard**: system clipboard + on-device history (cap 20), tap to insert,
   one-tap clear; never uploaded; disabled in password fields and when the
   user turns it off in Settings → Clipboard.
-- **Voice typing**: Android `SpeechRecognizer` with `en-IN`/`bn-IN`/`hi-IN`
-  by keyboard language; RECORD_AUDIO is requested at runtime from the app
-  (with an explanation), works without AI Key Hub.
+- **Voice typing**: two engines — Google/Android `SpeechRecognizer` with
+  `en-IN`/`bn-IN`/`hi-IN` by keyboard language, or a fully on-device offline
+  engine ([tinyasr_kit](https://github.com/Keshab1997/tinyasr_kit),
+  ~30–38 MB models downloaded on demand from HuggingFace, Kotlin
+  `OfflineVoiceController` + JNI); RECORD_AUDIO is requested at runtime from
+  the app (with an explanation), works without AI Key Hub. Offline mode
+  captures audio in the IME itself — nothing leaves the phone.
 - **Settings app**: onboarding (welcome → enable-keyboard instructions →
   language → theme; never switches the default keyboard silently), dashboard
   (IME enabled/selected status, language, model, tier, on-device AI usage

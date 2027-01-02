@@ -124,6 +124,50 @@ void main() {
     expect(clamped.oneHandedMode, 'OFF');
   });
 
+  test('fromJson tolerates wrong types and falls back to defaults', () {
+    final restored = SettingsModel.fromJson(<String, dynamic>{
+      'language': 5,
+      'keyPreview': 'yes',
+      'hapticStrengthMs': 'fast',
+      'accentColorValue': double.infinity,
+      'keyboardHeightFactor': double.nan,
+      'aiUsageCount': -5,
+      'voiceEngine': 9,
+      'themeMode': 3,
+      'clipboardHistory': <dynamic>['kept', 1, null],
+      'pinnedClips': 'not-a-list',
+      'macros': <dynamic>[
+        'bad',
+        <String, dynamic>{'trigger': 1, 'expansion': 'x'},
+        <String, dynamic>{'trigger': 'ok', 'expansion': 'fine'},
+      ],
+      'customAiPrompts': <dynamic>[
+        <String, dynamic>{'label': true, 'prompt': 'p'},
+      ],
+    });
+    expect(restored.language, AppLanguage.english);
+    expect(restored.keyPreview, isTrue);
+    expect(restored.hapticStrengthMs, 18);
+    expect(restored.accentColorValue, 0xFF8B5CF6);
+    expect(restored.keyboardHeightFactor, 1.0);
+    expect(restored.aiUsageCount, 0);
+    expect(restored.voiceEngine, 'google');
+    expect(restored.themeMode, ThemeMode.system);
+    expect(restored.clipboardHistory, <String>['kept']);
+    expect(restored.pinnedClips, isEmpty);
+    expect(restored.macros.single.trigger, 'ok');
+    expect(restored.customAiPrompts, isEmpty);
+  });
+
+  test('voiceEngine survives the JSON round trip', () {
+    const s = SettingsModel(voiceEngine: 'offline');
+    expect(SettingsModel.fromJson(s.toJson()).voiceEngine, 'offline');
+    expect(
+      SettingsModel.fromJson(<String, dynamic>{'voiceEngine': 'x'}).voiceEngine,
+      'google',
+    );
+  });
+
   test(
     'Batch 11 themePreset, clipboardExpiryHours, customAiPrompts & safe backup',
     () {

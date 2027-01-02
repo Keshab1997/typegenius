@@ -17,8 +17,10 @@ class SettingsBackupException implements Exception {
 /// KB; anything far larger is almost certainly the wrong paste.
 const int kMaxSettingsBackupLength = 512 * 1024;
 
-/// Expected JSON type for each key a backup may carry. Unknown keys are
-/// ignored; known keys with the wrong type are rejected with a clear error.
+/// Expected JSON type for each key a backup may carry. Must cover every key
+/// emitted by [SettingsModel.toJson] (except `appToken`, which is never
+/// exported or imported). Unknown keys are ignored; known keys with the wrong
+/// type are rejected with a clear error.
 const Map<String, Type> _expectedTypes = <String, Type>{
   'language': String,
   'bnInputMode': String,
@@ -44,6 +46,7 @@ const Map<String, Type> _expectedTypes = <String, Type>{
   'autocorrect': bool,
   'clipboardHistoryEnabled': bool,
   'onboardingDone': bool,
+  'voiceEngine': String,
   'hubUrl': String,
   'appId': String,
   'model': String,
@@ -72,7 +75,8 @@ String encodeSettingsBackup(SettingsModel settings) {
 ///
 /// Throws [SettingsBackupException] with a user-readable message when the
 /// input is empty, too large, not a JSON object, contains no recognised
-/// settings, or has a known key with the wrong type.
+/// settings, or has a known key (or a nested entry of a known list) with the
+/// wrong type. Error messages name the field only, never its value.
 SettingsModel decodeSettingsBackup(
   String source, {
   required String currentAppToken,
@@ -99,7 +103,12 @@ SettingsModel decodeSettingsBackup(
     );
   }
 
-  final map = Map<String, dynamic>.from(decoded)..remove('appToken');
+  final map = <String, dynamic>{};
+  decoded.forEach((key, value) {
+    if (key is String) map[key] = value;
+  });
+  // Never trust a token from the file, whatever its type.
+  map.remove('appToken');
 
   var recognised = 0;
   for (final entry in _expectedTypes.entries) {
@@ -123,15 +132,62 @@ SettingsModel decodeSettingsBackup(
     );
   }
 
+  _validateNestedLists(map);
+
   // Preserve the device's current token; never trust one from the file.
   map['appToken'] = currentAppToken;
   return SettingsModel.fromJson(map);
 }
 
+/// Checks the entries of nested lists so that a malformed item is reported
+/// as a [SettingsBackupException] instead of being silently coerced or
+/// causing a raw cast error later.
+void _validateNestedLists(Map<String, dynamic> map) {
+  for (final key in const <String>['clipboardHistory', 'pinnedClips']) {
+    final list = map[key];
+    if (list is! List) continue;
+    for (final item in list) {
+      if (item is! String) {
+        throw SettingsBackupException(
+          'Field "$key" must contain only text entries.',
+        );
+      }
+    }
+  }
+
+  _validateObjectList(map, 'macros', const <String>['trigger', 'expansion']);
+  _validateObjectList(map, 'customAiPrompts', const <String>['label', 'prompt']);
+}
+
+void _validateObjectList(
+  Map<String, dynamic> map,
+  String key,
+  List<String> textFields,
+) {
+  final list = map[key];
+  if (list is! List) return;
+  for (final item in list) {
+    if (item is! Map) {
+      throw SettingsBackupException(
+        'Field "$key" must contain only objects with text fields.',
+      );
+    }
+    for (final field in textFields) {
+      final value = item[field];
+      if (value != null && value is! String) {
+        throw SettingsBackupException(
+          'Field "$key" must contain only objects with text fields.',
+        );
+      }
+    }
+  }
+}
+
 bool _matchesType(Object value, Type type) {
   if (type == String) return value is String;
   if (type == bool) return value is bool;
-  if (type == num) return value is num;
+  // Reject NaN / Infinity (e.g. from an out-of-range literal like 1e400).
+  if (type == num) return value is num && value.isFinite;
   if (type == List) return value is List;
   return false;
 }

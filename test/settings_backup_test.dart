@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:typegenius/core/settings/settings_model.dart';
 import 'package:typegenius/features/settings/backup_restore.dart';
 import 'package:typegenius/features/settings/widgets/settings_search_field.dart';
@@ -116,6 +117,154 @@ void main() {
         expect(e.message, isNot(contains('leak-me')));
         expect(e.toString(), isNot(contains('leak-me')));
       }
+    });
+  });
+
+  group('backup hardening', () {
+    SettingsBackupException? errorFor(String source) {
+      try {
+        decodeSettingsBackup(source, currentAppToken: 'device-token');
+      } on SettingsBackupException catch (e) {
+        return e;
+      }
+      return null;
+    }
+
+    test('a voiceEngine-only backup is accepted and restored', () {
+      final offline = decodeSettingsBackup(
+        '{"voiceEngine":"offline"}',
+        currentAppToken: 't',
+      );
+      expect(offline.voiceEngine, 'offline');
+
+      final unknown = decodeSettingsBackup(
+        '{"voiceEngine":"martian"}',
+        currentAppToken: 't',
+      );
+      expect(unknown.voiceEngine, 'google');
+    });
+
+    test('a wrong-typed voiceEngine is rejected by field name', () {
+      final e = errorFor('{"voiceEngine":5}');
+      expect(e, isNotNull);
+      expect(e!.message, contains('"voiceEngine"'));
+    });
+
+    test('every key emitted by toJson is validated', () {
+      final keys = const SettingsModel().toJson().keys.where(
+        (k) => k != 'appToken',
+      );
+      for (final key in keys) {
+        // An object is the wrong type for every exported key.
+        final e = errorFor('{"$key":{}}');
+        expect(e, isNotNull, reason: key);
+        expect(e!.message, contains('"$key"'), reason: key);
+      }
+    });
+
+    test('wrong nested types are reported, never raw cast errors', () {
+      const cases = <String, String>{
+        '{"clipboardHistory":[1]}': 'clipboardHistory',
+        '{"pinnedClips":["ok",null]}': 'pinnedClips',
+        '{"macros":["x"]}': 'macros',
+        '{"macros":[{"trigger":1,"expansion":"x"}]}': 'macros',
+        '{"macros":[{"trigger":"a","expansion":["x"]}]}': 'macros',
+        '{"customAiPrompts":[{"label":true,"prompt":"p"}]}': 'customAiPrompts',
+        '{"customAiPrompts":[42]}': 'customAiPrompts',
+      };
+      cases.forEach((source, field) {
+        final e = errorFor(source);
+        expect(e, isNotNull, reason: source);
+        expect(e!.message, contains('"$field"'), reason: source);
+      });
+    });
+
+    test('non-finite numbers are rejected', () {
+      final e = errorFor('{"hapticStrengthMs":1e400}');
+      expect(e, isNotNull);
+      expect(e!.message, contains('"hapticStrengthMs"'));
+    });
+
+    test('a malicious appToken in the file is ignored, whatever its type', () {
+      for (final tokenJson in <String>[
+        '"attacker-token"',
+        '5',
+        '{"nested":true}',
+        '["x"]',
+        'null',
+      ]) {
+        final s = decodeSettingsBackup(
+          '{"language":"hi","appToken":$tokenJson}',
+          currentAppToken: 'device-token',
+        );
+        expect(s.language, AppLanguage.hindi, reason: tokenJson);
+        expect(s.appToken, 'device-token', reason: tokenJson);
+      }
+    });
+
+    test('a malicious token next to bad fields never leaks into errors', () {
+      final e = errorFor(
+        '{"appToken":"leak-token-zz","keyPreview":"leak-token-zz"}',
+      );
+      expect(e, isNotNull);
+      expect(e!.message, isNot(contains('leak-token-zz')));
+      expect(e.toString(), isNot(contains('leak-token-zz')));
+      expect(e.message, contains('"keyPreview"'));
+    });
+
+    test('a full round trip restores every exported preference', () {
+      const original = SettingsModel(
+        language: AppLanguage.bengali,
+        bnInputMode: 'native',
+        hiInputMode: 'native',
+        oneHandedMode: 'RIGHT',
+        keyPreview: false,
+        autoCap: false,
+        doubleSpacePeriod: false,
+        glideTyping: false,
+        amoledDark: true,
+        keyBorders: true,
+        themePreset: 'sunset',
+        hapticStrengthMs: 35,
+        clipboardExpiryHours: 1,
+        resetHabitsAtMs: 1700000000000,
+        themeMode: ThemeMode.dark,
+        accentColorValue: 0xFF38BDF8,
+        keyboardHeightFactor: 1.15,
+        haptics: false,
+        sound: true,
+        numberRow: false,
+        suggestions: false,
+        autocorrect: false,
+        clipboardHistoryEnabled: false,
+        onboardingDone: true,
+        voiceEngine: 'offline',
+        hubUrl: 'https://hub.example',
+        appId: 'app-9',
+        appToken: 'never-exported',
+        model: 'hub/balanced',
+        provider: 'groq',
+        tier: 'smart',
+        aiUsageCount: 12,
+        lastAiModel: 'llama-x',
+        clipboardHistory: <String>['one', 'two'],
+        pinnedClips: <String>['pin'],
+        macros: <TextMacroEntry>[
+          TextMacroEntry(trigger: 'omw', expansion: 'On my way!'),
+        ],
+        customAiPrompts: <CustomAiPrompt>[
+          CustomAiPrompt(label: 'Polite', prompt: 'Make it polite'),
+        ],
+      );
+      final back = decodeSettingsBackup(
+        encodeSettingsBackup(original),
+        currentAppToken: 'device-token',
+      );
+      expect(back.toSafeBackupJson(), equals(original.toSafeBackupJson()));
+      expect(back.appToken, 'device-token');
+      expect(back.voiceEngine, 'offline');
+      expect(back.macros.single.expansion, 'On my way!');
+      expect(back.customAiPrompts.single.label, 'Polite');
     });
   });
 

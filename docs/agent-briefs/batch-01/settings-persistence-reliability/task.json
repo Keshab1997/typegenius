@@ -1,0 +1,15 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "B",
+  "task": "settings-persistence-reliability",
+  "allowed": [
+    "lib/core/settings/settings_repository.dart",
+    "lib/features/settings/settings_screen.dart",
+    "test/settings_repository_test.dart",
+    "test/settings_screen_test.dart"
+  ],
+  "commit": "fix(settings): harden persistence and restore",
+  "check": {"kind": "test", "test": "test/settings_repository_test.dart"},
+  "arena": {"branch": "auto", "base_sha": "de783a498b28773a97c3a30e640773248bcffde0"},
+  "tracker": null
+}

@@ -29,17 +29,87 @@ class _PackStatus {
   int sizeBytes = 0;
 }
 
+/// Fixed, user-safe messages. Raw exceptions (network hosts, tokens, paths)
+/// are never stored or shown.
+const String _checkFailedMessage = 'Could not check this pack. Tap Retry.';
+const String _downloadFailedMessage =
+    'Download failed. Check your connection and tap Retry.';
+const String _downloadIncompleteMessage = 'Download did not finish. Tap Retry.';
+
+/// Storage boundary for offline speech packs. The page only talks to this
+/// interface, so tests can inject a fake and never touch the network.
+abstract class VoiceModelStore {
+  /// Library version the packs must match.
+  int libraryVersion();
+
+  /// Size in bytes of the installed pack, or null when it is not installed.
+  Future<int?> installedSize(String code, {required int libraryVersion});
+
+  /// Downloads the pack for [code] if it is missing or outdated.
+  Future<void> ensureSpeech(String code, {required int libraryVersion});
+
+  /// Removes the installed pack for [code].
+  Future<void> uninstall(String code, {required int libraryVersion});
+
+  void dispose();
+}
+
+/// Production store backed by tinyasr_kit's on-device model manager.
+class _TinyAsrModelStore implements VoiceModelStore {
+  _TinyAsrModelStore() : _manager = tinyasr.ModelManager();
+
+  final tinyasr.ModelManager _manager;
+
+  @override
+  int libraryVersion() {
+    try {
+      return tinyasr.TinyAsrModels.libraryVersion();
+    } on Object {
+      // Widget tests and non-Android hosts have no native library; the
+      // current model files are all version 10.
+      return 10;
+    }
+  }
+
+  @override
+  Future<int?> installedSize(String code, {required int libraryVersion}) async {
+    final status = await _manager.statusOf(code, libraryVersion: libraryVersion);
+    if (status == null) return null;
+    return File(status.path).lengthSync();
+  }
+
+  @override
+  Future<void> ensureSpeech(String code, {required int libraryVersion}) async {
+    await _manager.ensureSpeech(code, libraryVersion: libraryVersion);
+  }
+
+  @override
+  Future<void> uninstall(String code, {required int libraryVersion}) async {
+    await _manager.uninstall(code, libraryVersion: libraryVersion);
+  }
+
+  @override
+  void dispose() {
+    _manager.dispose();
+  }
+}
+
 class VoiceSettingsPage extends StatefulWidget {
   const VoiceSettingsPage({
     super.key,
     required this.settings,
     required this.onRequestMic,
     required this.onChanged,
+    this.modelStore,
   });
 
   final SettingsModel settings;
   final Future<bool> Function() onRequestMic;
   final Future<void> Function(SettingsModel) onChanged;
+
+  /// Optional storage for offline packs. Defaults to the on-device tinyasr
+  /// manager; tests pass a fake so no download ever reaches the network.
+  final VoiceModelStore? modelStore;
 
   @override
   State<VoiceSettingsPage> createState() => _VoiceSettingsPageState();
@@ -56,11 +126,17 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
   /// Set when the request itself failed; the user can retry safely.
   String? _requestError;
 
-  final tinyasr.ModelManager _manager = tinyasr.ModelManager();
+  late final VoiceModelStore _store;
+  late final bool _ownsStore;
+  bool _disposed = false;
+
+  /// True while any pack download runs (single or all). Blocks new downloads
+  /// so taps can never start a second one in parallel.
+  bool _downloadBusy = false;
+
   final Map<AppLanguage, _PackStatus> _packs = {
     for (final lang in AppLanguage.values) lang: _PackStatus(),
   };
-  bool _downloadingAll = false;
 
   SettingsModel get settings => widget.settings;
 
@@ -69,106 +145,149 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
   @override
   void initState() {
     super.initState();
+    _ownsStore = widget.modelStore == null;
+    _store = widget.modelStore ?? _TinyAsrModelStore();
     if (settings.voiceEngine == 'offline') _refreshStatuses();
   }
 
   @override
   void dispose() {
-    _manager.dispose();
+    // Mark the page gone first so in-flight work never updates state.
+    _disposed = true;
+    if (_ownsStore) _store.dispose();
     super.dispose();
   }
 
-  int _libraryVersion() {
-    try {
-      return tinyasr.TinyAsrModels.libraryVersion();
-    } on Object {
-      // Widget tests and non-Android hosts have no native library; the
-      // current model files are all version 10.
-      return 10;
-    }
+  /// True only while the page is mounted. Async work checks this before
+  /// every setState, so a result that arrives after dispose is ignored.
+  bool get _alive => mounted && !_disposed;
+
+  void _update(VoidCallback change) {
+    if (!_alive) return;
+    setState(change);
   }
 
   Future<void> _refreshStatuses() async {
-    final version = _libraryVersion();
+    final version = _store.libraryVersion();
     for (final lang in _packLanguages) {
-      if (!mounted) return;
-      setState(() => _packs[lang]!.state = _PackState.checking);
+      if (!_alive) return;
+      // Never overwrite the state of a pack that is downloading right now.
+      if (_packs[lang]!.state == _PackState.downloading) continue;
+      _update(() => _packs[lang]!.state = _PackState.checking);
       try {
-        final status = await _manager.statusOf(
+        final size = await _store.installedSize(
           lang.code,
           libraryVersion: version,
         );
-        if (!mounted) return;
-        setState(() {
+        if (!_alive) return;
+        _update(() {
           final pack = _packs[lang]!;
-          if (status == null) {
+          if (size == null) {
             pack
               ..state = _PackState.missing
-              ..sizeBytes = 0;
+              ..sizeBytes = 0
+              ..error = null;
           } else {
             pack
               ..state = _PackState.ready
-              ..sizeBytes = File(status.path).lengthSync()
+              ..sizeBytes = size
               ..error = null;
           }
         });
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
+      } catch (_) {
+        if (!_alive) return;
+        _update(() {
           final pack = _packs[lang]!;
           pack
             ..state = _PackState.error
-            ..error = 'check failed: $e';
+            ..error = _checkFailedMessage;
         });
       }
     }
   }
 
+  /// Downloads one pack. Ignored while another download is running.
   Future<void> _download(AppLanguage lang) async {
-    setState(() {
+    if (!_alive || _downloadBusy) return;
+    _downloadBusy = true;
+    _update(() {});
+    try {
+      await _fetchPack(lang);
+    } finally {
+      _downloadBusy = false;
+      _update(() {});
+    }
+  }
+
+  /// Downloads every pack that is not already ready, one after another. A
+  /// failed pack is marked with a retry path and the rest still run.
+  Future<void> _downloadAll() async {
+    if (!_alive || _downloadBusy) return;
+    _downloadBusy = true;
+    _update(() {});
+    try {
+      for (final lang in _packLanguages) {
+        if (!_alive) return;
+        if (_packs[lang]!.state == _PackState.ready) continue;
+        await _fetchPack(lang);
+      }
+    } finally {
+      _downloadBusy = false;
+      _update(() {});
+    }
+  }
+
+  Future<void> _fetchPack(AppLanguage lang) async {
+    _update(() {
       final pack = _packs[lang]!;
-      pack.state = _PackState.downloading;
-      pack.error = null;
+      pack
+        ..state = _PackState.downloading
+        ..error = null;
     });
     try {
-      await _manager.ensureSpeech(lang.code, libraryVersion: _libraryVersion());
-      if (!mounted) return;
-      final status = await _manager.statusOf(
+      final version = _store.libraryVersion();
+      await _store.ensureSpeech(lang.code, libraryVersion: version);
+      if (!_alive) return;
+      final size = await _store.installedSize(
         lang.code,
-        libraryVersion: _libraryVersion(),
+        libraryVersion: version,
       );
-      if (!mounted) return;
-      setState(() {
+      if (!_alive) return;
+      _update(() {
         final pack = _packs[lang]!;
-        pack
-          ..state = _PackState.ready
-          ..sizeBytes = status == null ? 0 : File(status.path).lengthSync();
+        if (size == null) {
+          pack
+            ..state = _PackState.error
+            ..error = _downloadIncompleteMessage;
+        } else {
+          pack
+            ..state = _PackState.ready
+            ..sizeBytes = size
+            ..error = null;
+        }
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
+    } catch (_) {
+      if (!_alive) return;
+      _update(() {
         final pack = _packs[lang]!;
         pack
           ..state = _PackState.error
-          ..error = '$e';
+          ..error = _downloadFailedMessage;
       });
     }
   }
 
-  Future<void> _downloadAll() async {
-    if (_downloadingAll) return;
-    setState(() => _downloadingAll = true);
-    for (final lang in _packLanguages) {
-      await _download(lang);
-    }
-    if (mounted) setState(() => _downloadingAll = false);
-  }
-
   Future<void> _removeAll() async {
-    final version = _libraryVersion();
-    for (final lang in _packLanguages) {
-      await _manager.uninstall(lang.code, libraryVersion: version);
+    if (!_alive || _downloadBusy) return;
+    final version = _store.libraryVersion();
+    try {
+      for (final lang in _packLanguages) {
+        await _store.uninstall(lang.code, libraryVersion: version);
+      }
+    } catch (_) {
+      // Fall through: the refresh below shows what really remains.
     }
+    if (!_alive) return;
     await _refreshStatuses();
   }
 
@@ -315,14 +434,14 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
       ),
       _PackState.missing => (
         TextButton(
-          onPressed: () => _download(lang),
+          onPressed: _downloadBusy ? null : () => _download(lang),
           child: const Text('Download'),
         ),
         voicePackLabel(lang),
       ),
       _PackState.error => (
         TextButton(
-          onPressed: () => _download(lang),
+          onPressed: _downloadBusy ? null : () => _download(lang),
           child: const Text('Retry'),
         ),
         pack.error ?? 'Something failed',
@@ -475,14 +594,14 @@ class _VoiceSettingsPageState extends State<VoiceSettingsPage> {
                     spacing: 8,
                     children: [
                       FilledButton.tonalIcon(
-                        onPressed: _downloadingAll ? null : _downloadAll,
+                        onPressed: _downloadBusy ? null : _downloadAll,
                         icon: const Icon(Icons.download, size: 18),
                         label: Text(
-                          _downloadingAll ? 'Downloading…' : 'Download all',
+                          _downloadBusy ? 'Downloading…' : 'Download all',
                         ),
                       ),
                       TextButton.icon(
-                        onPressed: _removeAll,
+                        onPressed: _downloadBusy ? null : _removeAll,
                         icon: const Icon(Icons.delete_outline, size: 18),
                         label: const Text('Remove models'),
                       ),

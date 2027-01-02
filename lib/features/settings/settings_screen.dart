@@ -338,40 +338,70 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
     text: encodeSettingsBackup(widget.settings),
   );
 
+  /// True while a copy or restore is in flight. Blocks duplicate taps.
+  bool _busy = false;
+
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+  void _snack(ScaffoldMessengerState messenger, String message) {
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _controller.text));
-    if (!mounted) return;
-    Navigator.of(context).pop();
-    _snack('Backup JSON copied to clipboard.');
+    if (_busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      await Clipboard.setData(ClipboardData(text: _controller.text));
+      if (!mounted) return;
+      navigator.pop();
+      _snack(messenger, 'Backup JSON copied to clipboard.');
+    } catch (_) {
+      // Keep the dialog open so the user can retry. Never show raw details.
+      if (mounted) {
+        _snack(messenger, 'Could not copy the backup. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _restore() async {
-    final SettingsModel restored;
+    if (_busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
-      restored = decodeSettingsBackup(
-        _controller.text,
-        // Keep the current build token; never take one from the file.
-        currentAppToken: widget.settings.appToken,
-      );
-    } on SettingsBackupException catch (e) {
-      _snack(e.message);
-      return;
+      final SettingsModel restored;
+      try {
+        restored = decodeSettingsBackup(
+          _controller.text,
+          // Keep the current build token; never take one from the file.
+          currentAppToken: widget.settings.appToken,
+        );
+      } on SettingsBackupException catch (e) {
+        // Validation messages name the field only, never the value.
+        if (mounted) _snack(messenger, e.message);
+        return;
+      }
+      await widget.onRestore(restored);
+      if (!mounted) return;
+      navigator.pop();
+      _snack(messenger, 'Settings restored from JSON.');
+    } catch (_) {
+      // Unexpected failure (e.g. storage write): stay open, retry allowed.
+      // The raw backup, token and stack trace are deliberately not shown.
+      if (mounted) {
+        _snack(messenger, 'Could not restore settings. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    await widget.onRestore(restored);
-    if (!mounted) return;
-    Navigator.of(context).pop();
-    _snack('Settings restored from JSON.');
   }
 
   @override
@@ -392,6 +422,7 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
             TextField(
               controller: _controller,
               maxLines: 8,
+              enabled: !_busy,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
               decoration: const InputDecoration(border: OutlineInputBorder()),
             ),
@@ -399,8 +430,14 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
         ),
       ),
       actions: <Widget>[
-        TextButton(onPressed: _copy, child: const Text('Copy')),
-        FilledButton(onPressed: _restore, child: const Text('Restore')),
+        TextButton(
+          onPressed: _busy ? null : _copy,
+          child: const Text('Copy'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _restore,
+          child: const Text('Restore'),
+        ),
       ],
     );
   }

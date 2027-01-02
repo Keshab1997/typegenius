@@ -1,0 +1,13 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "A",
+  "task": "ai-settings-streaming-test",
+  "allowed": [
+    "lib/features/settings/pages/ai_settings_page.dart",
+    "test/settings_pages_test.dart"
+  ],
+  "commit": "feat(ai): add streaming connection test",
+  "check": {"kind": "test", "test": "test/settings_pages_test.dart"},
+  "arena": {"branch": "auto", "base_sha": "da5b3ceeb8f261274ae8db65011da7cceead3f2f"},
+  "tracker": null
+}

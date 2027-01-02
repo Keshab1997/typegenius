@@ -8,6 +8,6 @@
   ],
   "commit": "fix(voice): harden offline model downloads",
   "check": {"kind": "test", "test": "test/voice_page_test.dart"},
-  "arena": {"branch": "auto", "base_sha": "a1fc63466847cfe6a087b8698329424f086d9fcc"},
+  "arena": {"branch": "auto", "base_sha": "5a2a66ca51f83a4dff4b9fca802614e7d5770d60"},
   "tracker": null
 }

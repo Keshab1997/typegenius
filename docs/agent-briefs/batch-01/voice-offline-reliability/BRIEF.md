@@ -1,7 +1,7 @@
 # voice-offline-reliability — Worker B follow-up
 
 **Repository:** `Keshab1997/typegenius`  
-**Base:** `a1fc63466847cfe6a087b8698329424f086d9fcc`  
+**Base:** `5a2a66ca51f83a4dff4b9fca802614e7d5770d60`
 **Branch:** `arena/voice-offline-reliability` (new branch from the base; never touch `main`)
 
 **Goal:** Harden the existing offline voice-model manager without changing the app's public voice-page API or the microphone-permission flow.

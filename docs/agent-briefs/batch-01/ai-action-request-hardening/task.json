@@ -1,0 +1,13 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "A",
+  "task": "ai-action-request-hardening",
+  "allowed": [
+    "lib/core/ai/ai_actions.dart",
+    "test/ai_actions_test.dart"
+  ],
+  "commit": "fix(ai): harden action request budgets",
+  "check": {"kind": "test", "test": "test/ai_actions_test.dart"},
+  "arena": {"branch": "auto", "base_sha": "5a2a66ca51f83a4dff4b9fca802614e7d5770d60"},
+  "tracker": null
+}

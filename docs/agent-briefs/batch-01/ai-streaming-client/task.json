@@ -1,0 +1,13 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "A",
+  "task": "ai-streaming-client",
+  "allowed": [
+    "lib/core/ai/ai_key_hub_client.dart",
+    "test/ai_key_hub_client_test.dart"
+  ],
+  "commit": "feat(ai): add streaming chat support",
+  "check": {"kind": "test", "test": "test/ai_key_hub_client_test.dart"},
+  "arena": {"branch": "auto", "base_sha": null},
+  "tracker": null
+}

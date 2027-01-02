@@ -1,0 +1,15 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "B",
+  "task": "backup-restore-hardening",
+  "allowed": [
+    "lib/core/settings/settings_model.dart",
+    "lib/features/settings/backup_restore.dart",
+    "test/settings_model_test.dart",
+    "test/settings_backup_test.dart"
+  ],
+  "commit": "fix(settings): harden backup restore",
+  "check": {"kind": "test", "test": "test/settings_backup_test.dart"},
+  "arena": {"branch": "auto", "base_sha": null},
+  "tracker": null
+}

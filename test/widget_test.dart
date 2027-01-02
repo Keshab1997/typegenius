@@ -25,8 +25,24 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Dashboard'), findsOneWidget);
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('Try your keyboard'),
+      300,
+      scrollable: scrollable,
+    );
     expect(find.text('Try your keyboard'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Dashboard'),
+      300,
+      scrollable: scrollable,
+    );
+    expect(find.text('Dashboard'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('AI actions used'),
+      300,
+      scrollable: scrollable,
+    );
     expect(find.textContaining('AI actions used'), findsOneWidget);
   });
 

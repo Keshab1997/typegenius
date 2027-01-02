@@ -1,0 +1,13 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "A",
+  "task": "ai-writing-stream-service",
+  "allowed": [
+    "lib/core/ai/ai_writing_service.dart",
+    "test/ai_writing_service_test.dart"
+  ],
+  "commit": "feat(ai): stream writing service replies",
+  "check": {"kind": "test", "test": "test/ai_writing_service_test.dart"},
+  "arena": {"branch": "auto", "base_sha": "8502f45f0934d49f1510e68b263e181f0618b1a3"},
+  "tracker": null
+}

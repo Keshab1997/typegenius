@@ -1,0 +1,15 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "B",
+  "task": "offline-typing-sandbox",
+  "allowed": [
+    "lib/features/home/widgets/sandbox_card.dart",
+    "lib/features/home/home_screen.dart",
+    "test/home_screen_test.dart",
+    "test/sandbox_card_test.dart"
+  ],
+  "commit": "feat(home): add offline typing sandbox",
+  "check": {"kind": "test", "test": "test/sandbox_card_test.dart"},
+  "arena": {"branch": "auto", "base_sha": "08aacd903091334dc287ab94dfe7a65431685325"},
+  "tracker": null
+}

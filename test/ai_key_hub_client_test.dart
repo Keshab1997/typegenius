@@ -474,4 +474,375 @@ void main() {
       );
     });
   });
+
+  group('AiKeyHubClient streaming (opt-in SSE)', () {
+    test(
+      'completeStream reuses the endpoint, headers and options with '
+      'stream: true and emits meta/delta/done events',
+      () async {
+        late http.BaseRequest captured;
+        late Map<String, dynamic> capturedBody;
+        final sse = ': hub keep-alive\n'
+            'event: meta\n'
+            'data: {"model":"llama-3","provider":"groq"}\n'
+            '\n'
+            'event: delta\n'
+            'data: {"text":"আমি "}\n'
+            '\n'
+            'event: delta\n'
+            'data: {"text":"আজ"}\n'
+            '\n'
+            'event: done\n'
+            'data: {"model":"llama-3","usage":{"total_tokens":17}}\n'
+            '\n';
+        final client = AiKeyHubClient(
+          hubUrl: 'https://example.supabase.co/',
+          appId: 'app-123',
+          appToken: 'secret-token',
+          model: 'hub/speed',
+          provider: 'groq',
+          tier: 'balanced',
+          sleeper: (_) async {},
+          httpClient: MockClient.streaming((request, bodyStream) async {
+            captured = request;
+            final bytes = await bodyStream.toBytes();
+            capturedBody = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+            return http.StreamedResponse(
+              Stream<List<int>>.value(utf8.encode(sse)),
+              200,
+              headers: <String, String>{'content-type': 'text/event-stream'},
+            );
+          }),
+        );
+
+        final events = await client
+            .completeStream(
+              messages: _messages,
+              feature: 'typegenius_translate',
+              temperature: 0.7,
+              maxTokens: 256,
+            )
+            .toList();
+
+        expect(captured.url.toString(),
+            'https://example.supabase.co/functions/v1/ai-chat');
+        expect(captured.headers['x-app-id'], 'app-123');
+        expect(captured.headers['x-app-token'], 'secret-token');
+        expect(captured.headers['content-type'], 'application/json');
+        expect(captured.headers['accept'], 'text/event-stream');
+        expect(capturedBody['stream'], isTrue);
+        expect(capturedBody['feature'], 'typegenius_translate');
+        expect(capturedBody['tier'], 'balanced');
+        expect(capturedBody['model'], 'hub/speed');
+        expect(capturedBody['provider'], 'groq');
+        expect(capturedBody['max_tokens'], 256);
+        expect(capturedBody['temperature'], 0.7);
+        expect(capturedBody['eco'], isTrue);
+        expect((capturedBody['messages'] as List).single['content'],
+            'ami aj office jabo na');
+
+        expect(events.length, 4);
+        expect(events[0].isMeta, isTrue);
+        expect(events[0].type, AiHubStreamEventType.meta);
+        expect(events[0].model, 'llama-3');
+        expect(events[0].provider, 'groq');
+        expect(events[1].isDelta, isTrue);
+        expect(events[1].text, 'আমি ');
+        expect(events[2].text, 'আজ');
+        expect(events[3].isDone, isTrue);
+        expect(events[3].totalTokens, 17);
+        expect(events.where((e) => e.isDelta).map((e) => e.text).join(),
+            'আমি আজ');
+      },
+    );
+
+    test('complete() never adds the stream flag', () async {
+      late Map<String, dynamic> capturedBody;
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        httpClient: MockClient((request) async {
+          capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response('{"text":"ok"}', 200);
+        }),
+      );
+      expect((await client.complete(messages: _messages)).text, 'ok');
+      expect(capturedBody.containsKey('stream'), isFalse);
+    });
+
+    test('parses CRLF, comments, multi-line data and split UTF-8 chunks',
+        () async {
+      final sse = ': ping\r\n'
+          'event: delta\r\n'
+          'data: নম\r\n'
+          'data: স্কার\r\n'
+          '\r\n'
+          'event: done\r\n'
+          'data: [DONE]\r\n'
+          '\r\n';
+      final bytes = utf8.encode(sse);
+      final chunks = <List<int>>[
+        bytes.sublist(0, 7), // cuts a Bengali code point in half
+        bytes.sublist(7, 23), // cuts a CRLF pair in half
+        bytes.sublist(23, 41),
+        bytes.sublist(41),
+      ];
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          await bodyStream.toBytes();
+          return http.StreamedResponse(
+            Stream<List<int>>.fromIterable(chunks),
+            200,
+          );
+        }),
+      );
+
+      final events = await client.completeStream(messages: _messages).toList();
+      expect(events.length, 2);
+      expect(events[0].type, AiHubStreamEventType.delta);
+      expect(events[0].text, 'নম\nস্কার');
+      expect(events[1].type, AiHubStreamEventType.done);
+    });
+
+    test('hub error event is a sanitized, non-retryable AiHubException',
+        () async {
+      var calls = 0;
+      final sse = 'event: meta\n'
+          'data: {"model":"llama-3"}\n'
+          '\n'
+          'event: error\n'
+          'data: {"error":{"code":"ALL_KEYS_EXHAUSTED",'
+          '"message":"boom for top-secret-token and ami aj office jabo na"}}\n'
+          '\n';
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'top-secret-token',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          calls++;
+          await bodyStream.toBytes();
+          return http.StreamedResponse(
+            Stream<List<int>>.value(utf8.encode(sse)),
+            200,
+          );
+        }),
+      );
+
+      try {
+        await client.completeStream(messages: _messages).toList();
+        fail('should throw');
+      } on AiHubException catch (e) {
+        expect(e.code, 'ALL_KEYS_EXHAUSTED');
+        expect(e.isRetryable, isFalse);
+        expect(e.message, contains('[redacted]'));
+        expect(e.toString(), isNot(contains('top-secret-token')));
+        expect(e.toString(), isNot(contains('app-123')));
+        expect(e.toString(), isNot(contains('ami aj office jabo na')));
+        expect(e.toString(), isNot(contains('example.supabase.co')));
+      }
+      expect(calls, 1);
+    });
+
+    test('malformed frames surface as MALFORMED_RESPONSE, never a cast error',
+        () async {
+      final frames = <String>[
+        'event: delta\ndata: {"text":{"nested":true}}\n\n',
+        'event: meta\ndata: {not json\n\n',
+        'event: done\ndata: {"usage":{"total_tokens":"many"}}\n\n',
+      ];
+      for (final frame in frames) {
+        final client = AiKeyHubClient(
+          hubUrl: 'https://example.supabase.co',
+          appId: 'app-123',
+          appToken: 'top-secret-token',
+          httpClient: MockClient.streaming((request, bodyStream) async {
+            await bodyStream.toBytes();
+            return http.StreamedResponse(
+              Stream<List<int>>.value(utf8.encode(frame)),
+              200,
+            );
+          }),
+        );
+        if (frame.contains('"many"')) {
+          // Wrong-shaped optional usage is ignored, not mis-cast.
+          final events = await client.completeStream(messages: _messages).toList();
+          expect(events.single.totalTokens, 0);
+          continue;
+        }
+        try {
+          await client.completeStream(messages: _messages).toList();
+          fail('should throw');
+        } on AiHubException catch (e) {
+          expect(e.code, 'MALFORMED_RESPONSE');
+          expect(e.isRetryable, isFalse);
+          expect(e.toString(), isNot(contains('top-secret-token')));
+        }
+      }
+    });
+
+    test('invalid UTF-8 bytes become a sanitized MALFORMED_RESPONSE', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          await bodyStream.toBytes();
+          return http.StreamedResponse(
+            Stream<List<int>>.value(<int>[0xff, 0xfe, 0x0a]),
+            200,
+          );
+        }),
+      );
+      await expectLater(
+        client.completeStream(messages: _messages).toList(),
+        throwsA(predicate<AiHubException>(
+          (e) => e.code == 'MALFORMED_RESPONSE' && !e.isRetryable,
+        )),
+      );
+    });
+
+    test('an empty stream is EMPTY_RESPONSE and cannot be replayed', () async {
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          await bodyStream.toBytes();
+          return http.StreamedResponse(
+            Stream<List<int>>.value(utf8.encode(': only a comment\n\n')),
+            200,
+          );
+        }),
+      );
+      await expectLater(
+        client.completeStream(messages: _messages).toList(),
+        throwsA(predicate<AiHubException>(
+          (e) => e.code == 'EMPTY_RESPONSE' && !e.isRetryable,
+        )),
+      );
+    });
+
+    test('a transient failure before the response starts is retried', () async {
+      var calls = 0;
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        maxAttempts: 3,
+        sleeper: (_) async {},
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          calls++;
+          await bodyStream.toBytes();
+          if (calls == 1) {
+            return http.StreamedResponse(
+              Stream<List<int>>.value(utf8.encode(jsonEncode(<String, dynamic>{
+                'error': <String, dynamic>{
+                  'code': 'ALL_KEYS_EXHAUSTED',
+                  'message': 'pool empty',
+                },
+              }))),
+              503,
+            );
+          }
+          return http.StreamedResponse(
+            Stream<List<int>>.value(
+              utf8.encode('event: done\ndata: {"usage":{"total_tokens":3}}\n\n'),
+            ),
+            200,
+          );
+        }),
+      );
+      final events = await client.completeStream(messages: _messages).toList();
+      expect(events.single.isDone, isTrue);
+      expect(events.single.totalTokens, 3);
+      expect(calls, 2);
+    });
+
+    test('a failure after the first event never claims a retry', () async {
+      var calls = 0;
+      Stream<List<int>> body() async* {
+        yield utf8.encode('event: delta\ndata: {"text":"partial"}\n\n');
+        throw const SocketException('reset: top-secret-token');
+      }
+
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'top-secret-token',
+        maxAttempts: 3,
+        sleeper: (_) async {},
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          calls++;
+          await bodyStream.toBytes();
+          return http.StreamedResponse(body(), 200);
+        }),
+      );
+      try {
+        await client.completeStream(messages: _messages).toList();
+        fail('should throw');
+      } on AiHubException catch (e) {
+        expect(e.code, 'NETWORK_ERROR');
+        expect(e.isRetryable, isFalse);
+        expect(e.toString(), isNot(contains('top-secret-token')));
+      }
+      expect(calls, 1);
+    });
+
+    test('a stalled stream surfaces TIMEOUT and is not replayed', () async {
+      var calls = 0;
+      Stream<List<int>> body() async* {
+        yield utf8.encode('event: delta\ndata: {"text":"partial"}\n\n');
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        yield utf8.encode('event: done\ndata: {}\n\n');
+      }
+
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        timeout: const Duration(milliseconds: 30),
+        maxAttempts: 3,
+        sleeper: (_) async {},
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          calls++;
+          await bodyStream.toBytes();
+          return http.StreamedResponse(body(), 200);
+        }),
+      );
+      await expectLater(
+        client.completeStream(messages: _messages).toList(),
+        throwsA(predicate<AiHubException>(
+          (e) => e.code == 'TIMEOUT' && !e.isRetryable,
+        )),
+      );
+      expect(calls, 1);
+    });
+
+    test('close() still fails fast for streaming', () async {
+      var calls = 0;
+      final client = AiKeyHubClient(
+        hubUrl: 'https://example.supabase.co',
+        appId: 'app-123',
+        appToken: 'tok',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          calls++;
+          await bodyStream.toBytes();
+          return http.StreamedResponse(
+            Stream<List<int>>.value(utf8.encode('event: done\ndata: {}\n\n')),
+            200,
+          );
+        }),
+      );
+      client.close();
+      await expectLater(
+        client.completeStream(messages: _messages).toList(),
+        throwsA(predicate<AiHubException>((e) => e.code == 'CLIENT_CLOSED')),
+      );
+      expect(calls, 0);
+    });
+  });
 }

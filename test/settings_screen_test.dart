@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:typegenius/core/settings/settings_model.dart';
+import 'package:typegenius/features/settings/backup_restore.dart';
 import 'package:typegenius/features/settings/settings_screen.dart';
 import 'package:typegenius/platform/ime_bridge.dart';
 
@@ -230,6 +231,8 @@ void main() {
     );
     await tester.tap(find.text('Restore'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm restore'));
+    await tester.pumpAndSettle();
 
     expect(saved, isNotNull);
     expect(saved!.language, AppLanguage.bengali);
@@ -292,7 +295,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('duplicate Restore taps run the restore only once', (
+    testWidgets('duplicate Confirm taps run the restore only once', (
       tester,
     ) async {
       final gate = Completer<void>();
@@ -307,8 +310,10 @@ void main() {
       );
       await tester.enterText(find.byType(TextField).last, '{"sound": true}');
       await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm restore'));
       await tester.pump();
-      await tester.tap(find.text('Restore'), warnIfMissed: false);
+      await tester.tap(find.text('Confirm restore'), warnIfMissed: false);
       await tester.pump();
       expect(calls, 1);
 
@@ -372,6 +377,8 @@ void main() {
       await tester.enterText(find.byType(TextField).last, '{"sound": true}');
       await tester.tap(find.text('Restore'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm restore'));
+      await tester.pumpAndSettle();
 
       expect(find.text('Backup & restore settings'), findsOneWidget);
       expect(
@@ -382,7 +389,7 @@ void main() {
       expect(find.textContaining('secret-path'), findsNothing);
       expect(find.textContaining('raw-backup-body'), findsNothing);
 
-      await tester.tap(find.text('Restore'));
+      await tester.tap(find.text('Confirm restore'));
       await tester.pumpAndSettle();
       expect(attempts, 2);
       expect(saved?.sound, isTrue);
@@ -501,10 +508,133 @@ void main() {
       );
       await tester.tap(find.text('Restore'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm restore'));
+      await tester.pumpAndSettle();
 
       expect(saved, isNotNull);
       expect(saved!.sound, isTrue);
       expect(saved!.appToken, 'device-token-keep');
+    });
+
+    testWidgets('Restore only previews: lists changes and does not save', (
+      tester,
+    ) async {
+      var calls = 0;
+      await openBackupDialog(
+        tester,
+        settings: const SettingsModel(),
+        onChanged: (_) async {
+          calls++;
+        },
+      );
+      await tester.enterText(
+        find.byType(TextField).last,
+        '{"keyPreview": false, "themePreset": "ocean"}',
+      );
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+
+      expect(calls, 0);
+      expect(find.textContaining('will change 2 setting(s)'), findsOneWidget);
+      expect(find.text('• keyPreview'), findsOneWidget);
+      expect(find.text('• themePreset'), findsOneWidget);
+      expect(find.textContaining('ocean'), findsNothing);
+      expect(find.text('Confirm restore'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+    });
+
+    testWidgets('Cancel leaves settings unchanged and keeps the typed JSON', (
+      tester,
+    ) async {
+      var calls = 0;
+      await openBackupDialog(
+        tester,
+        settings: const SettingsModel(),
+        onChanged: (_) async {
+          calls++;
+        },
+      );
+      const typed = '{"sound": true}';
+      await tester.enterText(find.byType(TextField).last, typed);
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(calls, 0);
+      expect(find.text('Backup & restore settings'), findsOneWidget);
+      expect(find.text('Restore'), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField).last);
+      expect(field.controller!.text, typed);
+    });
+
+    testWidgets('editing after a preview clears it and needs a new review', (
+      tester,
+    ) async {
+      var calls = 0;
+      await openBackupDialog(
+        tester,
+        settings: const SettingsModel(),
+        onChanged: (_) async {
+          calls++;
+        },
+      );
+      await tester.enterText(find.byType(TextField).last, '{"sound": true}');
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm restore'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '{"sound": false}');
+      await tester.pump();
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm restore'));
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+      expect(find.text('Backup & restore settings'), findsNothing);
+    });
+
+    testWidgets('an unchanged backup reports that nothing would change', (
+      tester,
+    ) async {
+      await openBackupDialog(
+        tester,
+        settings: const SettingsModel(language: AppLanguage.bengali),
+        onChanged: (_) async {},
+      );
+      final same = encodeSettingsBackup(
+        const SettingsModel(language: AppLanguage.bengali),
+      );
+      await tester.enterText(find.byType(TextField).last, same);
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No settings would change.'), findsOneWidget);
+      expect(find.textContaining('will change'), findsNothing);
+    });
+
+    testWidgets('the preview never shows the device or file token', (
+      tester,
+    ) async {
+      await openBackupDialog(
+        tester,
+        settings: const SettingsModel(appToken: 'device-token-keep'),
+        onChanged: (_) async {},
+      );
+      await tester.enterText(
+        find.byType(TextField).last,
+        '{"sound": true, "appToken": "attacker-token-1"}',
+      );
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('• sound'), findsOneWidget);
+      expect(find.textContaining('attacker-token-1'), findsNothing);
+      expect(find.textContaining('device-token-keep'), findsNothing);
+      expect(find.textContaining('appToken'), findsNothing);
     });
   });
 }

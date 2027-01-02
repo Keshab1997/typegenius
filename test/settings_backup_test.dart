@@ -268,6 +268,81 @@ void main() {
     });
   });
 
+  group('summarizeSettingsChanges', () {
+    test('identical settings report no changes', () {
+      const current = SettingsModel(language: AppLanguage.hindi);
+      final restored = decodeSettingsBackup(
+        encodeSettingsBackup(current),
+        currentAppToken: 'device-token',
+      );
+      final summary = summarizeSettingsChanges(current, restored);
+      expect(summary.hasChanges, isFalse);
+      expect(summary.changedFields, isEmpty);
+      expect(summary.changedCount, 0);
+      expect(summary.unchangedCount, greaterThan(20));
+    });
+
+    test('changed fields are listed by name with correct counts', () {
+      const current = SettingsModel();
+      final restored = decodeSettingsBackup(
+        '{"keyPreview":false,"themePreset":"ocean"}',
+        currentAppToken: 't',
+      );
+      final summary = summarizeSettingsChanges(current, restored);
+      expect(summary.changedFields, <String>['keyPreview', 'themePreset']);
+      expect(summary.changedCount, 2);
+      expect(summary.hasChanges, isTrue);
+      expect(
+        summary.unchangedCount + summary.changedCount,
+        const SettingsModel().toSafeBackupJson().length,
+      );
+    });
+
+    test('a backup that omits hub defaults is not reported as a change', () {
+      final current = const SettingsModel().withEffectiveAiDefaults();
+      final restored = decodeSettingsBackup(
+        '{"sound":false}',
+        currentAppToken: 't',
+      );
+      final summary = summarizeSettingsChanges(current, restored);
+      expect(summary.changedFields, isNot(contains('hubUrl')));
+      expect(summary.changedFields, isNot(contains('appId')));
+    });
+
+    test('summary never contains values, raw JSON or the token', () {
+      const current = SettingsModel(appToken: 'device-token-zz');
+      final restored = decodeSettingsBackup(
+        '{"hubUrl":"https://secret-hub-q.example",'
+        '"appToken":"attacker-token-zz","clipboardHistory":["clip-secret-q"]}',
+        currentAppToken: 'device-token-zz',
+      );
+      final summary = summarizeSettingsChanges(current, restored);
+      expect(summary.changedFields, containsAll(<String>['hubUrl']));
+      expect(summary.changedFields, isNot(contains('appToken')));
+      final everything = <String>[
+        ...summary.changedFields,
+        summary.changedCount.toString(),
+        summary.unchangedCount.toString(),
+      ].join(' ');
+      expect(everything, isNot(contains('secret-hub-q')));
+      expect(everything, isNot(contains('attacker')));
+      expect(everything, isNot(contains('device-token')));
+      expect(everything, isNot(contains('clip-secret-q')));
+    });
+
+    test('a malicious token in the file does not create a change', () {
+      const current = SettingsModel(appToken: 'device-token-zz');
+      final restored = decodeSettingsBackup(
+        '{"sound":true,"appToken":"attacker-token-zz"}',
+        currentAppToken: 'device-token-zz',
+      );
+      final summary = summarizeSettingsChanges(current, restored);
+      expect(summary.changedFields, <String>['sound']);
+      expect(summary.changedFields, isNot(contains('appToken')));
+      expect(restored.appToken, 'device-token-zz');
+    });
+  });
+
   group('settingsEntryMatches', () {
     test('empty query matches everything', () {
       expect(settingsEntryMatches('  ', <String>['Clipboard']), isTrue);

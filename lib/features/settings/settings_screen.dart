@@ -338,8 +338,12 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
     text: encodeSettingsBackup(widget.settings),
   );
 
-  /// True while a copy or restore is in flight. Blocks duplicate taps.
+  /// True while a copy or confirmed restore is in flight. Blocks duplicates.
   bool _busy = false;
+
+  /// Decoded backup waiting for explicit confirmation. Null = editing.
+  SettingsModel? _pending;
+  SettingsChangeSummary? _pendingSummary;
 
   @override
   void dispose() {
@@ -349,6 +353,16 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
 
   void _snack(ScaffoldMessengerState messenger, String message) {
     messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _onEdited(String _) {
+    // Editing after a preview makes it stale, so drop it.
+    if (_pending != null) {
+      setState(() {
+        _pending = null;
+        _pendingSummary = null;
+      });
+    }
   }
 
   Future<void> _copy() async {
@@ -371,31 +385,53 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
     }
   }
 
-  Future<void> _restore() async {
+  /// Step 1: validate and decode, then show a value-free change summary.
+  /// Nothing is saved here.
+  void _review() {
     if (_busy) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final restored = decodeSettingsBackup(
+        _controller.text,
+        // Keep the current build token; never take one from the file.
+        currentAppToken: widget.settings.appToken,
+      );
+      setState(() {
+        _pending = restored;
+        _pendingSummary = summarizeSettingsChanges(widget.settings, restored);
+      });
+    } on SettingsBackupException catch (e) {
+      // Validation messages name the field only, never the value.
+      _snack(messenger, e.message);
+    } catch (_) {
+      _snack(messenger, 'Could not read this backup. Please try again.');
+    }
+  }
+
+  /// Leaves the preview unchanged. Settings are not touched.
+  void _cancel() {
+    if (_busy) return;
+    setState(() {
+      _pending = null;
+      _pendingSummary = null;
+    });
+  }
+
+  /// Step 2: apply the previewed settings after explicit confirmation.
+  Future<void> _confirm() async {
+    final restored = _pending;
+    if (_busy || restored == null) return;
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     try {
-      final SettingsModel restored;
-      try {
-        restored = decodeSettingsBackup(
-          _controller.text,
-          // Keep the current build token; never take one from the file.
-          currentAppToken: widget.settings.appToken,
-        );
-      } on SettingsBackupException catch (e) {
-        // Validation messages name the field only, never the value.
-        if (mounted) _snack(messenger, e.message);
-        return;
-      }
       await widget.onRestore(restored);
       if (!mounted) return;
       navigator.pop();
       _snack(messenger, 'Settings restored from JSON.');
     } catch (_) {
-      // Unexpected failure (e.g. storage write): stay open, retry allowed.
-      // The raw backup, token and stack trace are deliberately not shown.
+      // Stay open with the preview kept, so Confirm can be retried. The raw
+      // backup, token and stack trace are deliberately not shown.
       if (mounted) {
         _snack(messenger, 'Could not restore settings. Please try again.');
       }
@@ -404,41 +440,81 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
     }
   }
 
+  Widget _buildEditor() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'Copy to back up or paste JSON to restore. AI tokens are excluded for safety.',
+          style: TextStyle(fontSize: 12.5),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _controller,
+          maxLines: 8,
+          enabled: !_busy,
+          onChanged: _onEdited,
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreview(SettingsChangeSummary summary) {
+    final String headline = summary.hasChanges
+        ? 'Restoring will change ${summary.changedCount} setting(s):'
+        : 'No settings would change.';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(headline, style: const TextStyle(fontSize: 13)),
+        const SizedBox(height: 8),
+        for (final field in summary.changedFields)
+          Text('• $field', style: const TextStyle(fontSize: 12.5)),
+        const SizedBox(height: 8),
+        Text(
+          '${summary.unchangedCount} setting(s) stay the same. '
+          'The AI token on this device is kept.',
+          style: const TextStyle(fontSize: 12),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final summary = _pendingSummary;
+    final previewing = _pending != null && summary != null;
     return AlertDialog(
       title: const Text('Backup & restore settings'),
       content: SizedBox(
         width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Text(
-              'Copy to back up or paste JSON to restore. AI tokens are excluded for safety.',
-              style: TextStyle(fontSize: 12.5),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _controller,
-              maxLines: 8,
-              enabled: !_busy,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-            ),
-          ],
-        ),
+        child: previewing ? _buildPreview(summary) : _buildEditor(),
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: _busy ? null : _copy,
-          child: const Text('Copy'),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _restore,
-          child: const Text('Restore'),
-        ),
-      ],
+      actions: previewing
+          ? <Widget>[
+              TextButton(
+                onPressed: _busy ? null : _cancel,
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: _busy ? null : _confirm,
+                child: const Text('Confirm restore'),
+              ),
+            ]
+          : <Widget>[
+              TextButton(
+                onPressed: _busy ? null : _copy,
+                child: const Text('Copy'),
+              ),
+              FilledButton(
+                onPressed: _busy ? null : _review,
+                child: const Text('Restore'),
+              ),
+            ],
     );
   }
 }

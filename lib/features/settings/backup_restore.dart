@@ -199,3 +199,48 @@ String _describe(Type type) {
   if (type == List) return 'a list';
   return 'a valid value';
 }
+
+/// Value-free summary of what restoring a backup would change. Holds field
+/// names and counts only: never values, raw JSON, or tokens.
+class SettingsChangeSummary {
+  const SettingsChangeSummary({
+    required this.changedFields,
+    required this.unchangedCount,
+  });
+
+  /// Names of settings fields whose stored value would differ.
+  final List<String> changedFields;
+
+  /// Number of fields that would stay the same.
+  final int unchangedCount;
+
+  int get changedCount => changedFields.length;
+
+  bool get hasChanges => changedFields.isNotEmpty;
+}
+
+/// Compares [current] with a decoded [restored] model and reports which
+/// fields would change. Both sides use their effective AI defaults, so a
+/// backup that omits build-time hub settings does not look like a change.
+/// The app token is never compared or reported.
+SettingsChangeSummary summarizeSettingsChanges(
+  SettingsModel current,
+  SettingsModel restored,
+) {
+  final before = current.withEffectiveAiDefaults().toSafeBackupJson();
+  final after = restored.withEffectiveAiDefaults().toSafeBackupJson();
+  final changed = <String>[];
+  var unchanged = 0;
+  for (final key in before.keys) {
+    if (key == 'appToken') continue;
+    if (jsonEncode(before[key]) == jsonEncode(after[key])) {
+      unchanged++;
+    } else {
+      changed.add(key);
+    }
+  }
+  return SettingsChangeSummary(
+    changedFields: List<String>.unmodifiable(changed),
+    unchangedCount: unchanged,
+  );
+}

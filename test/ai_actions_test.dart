@@ -108,9 +108,7 @@ void _registerRequestHardeningTests() {
         expect(action.label, _expectedLabels[action]);
         expect(action.feature, _expectedFeatures[action]);
 
-        final prompt = action.systemPrompt(
-          targetLanguage: AppLanguage.bengali,
-        );
+        final prompt = action.systemPrompt(targetLanguage: AppLanguage.bengali);
         expect(
           prompt,
           startsWith(
@@ -132,7 +130,10 @@ void _registerRequestHardeningTests() {
           targetLanguage: AppLanguage.bengali,
         );
         expect(messages, hasLength(2));
-        expect(messages[0], <String, String>{'role': 'system', 'content': prompt});
+        expect(messages[0], <String, String>{
+          'role': 'system',
+          'content': prompt,
+        });
         expect(messages[1], <String, String>{
           'role': 'user',
           'content': 'ami aj office jabo na',
@@ -153,21 +154,15 @@ void _registerRequestHardeningTests() {
         );
       }
       expect(
-        AiAction.fixGrammar.systemPrompt(
-          targetLanguage: AppLanguage.english,
-        ),
+        AiAction.fixGrammar.systemPrompt(targetLanguage: AppLanguage.english),
         contains('Fix grammar, spelling and punctuation'),
       );
       expect(
-        AiAction.summarize.systemPrompt(
-          targetLanguage: AppLanguage.english,
-        ),
+        AiAction.summarize.systemPrompt(targetLanguage: AppLanguage.english),
         contains('one or two short sentences'),
       );
       expect(
-        AiAction.translate.systemPrompt(
-          targetLanguage: AppLanguage.bengali,
-        ),
+        AiAction.translate.systemPrompt(targetLanguage: AppLanguage.bengali),
         contains('ami aj office jabo na'),
       );
     });
@@ -215,10 +210,7 @@ void _registerRequestHardeningTests() {
         AiAction.improve.maxTokensFor(shortMixed),
         _budgetForRunes(shortMixed.runes.length),
       );
-      expect(
-        AiAction.improve.maxTokensFor(shortMixed),
-        lessThan(1024),
-      );
+      expect(AiAction.improve.maxTokensFor(shortMixed), lessThan(1024));
     });
 
     test('budgets are monotonic and bounded as input grows', () {
@@ -266,33 +258,30 @@ void _registerRequestHardeningTests() {
       }
     });
 
-    test('whitespace is trimmed but long mixed-script input is never truncated',
-        () {
-      final body = 'আমি 😀 hi क office যাব \u09BE ' * 300;
-      final raw = '  \n$body\t  ';
-      final messages = buildAiMessages(
-        AiAction.translate,
-        raw,
-        targetLanguage: AppLanguage.bengali,
-      );
-      final expected = raw.trim();
-      expect(messages, hasLength(2));
-      expect(messages[0]['role'], 'system');
-      expect(
-        messages[0]['content'],
-        AiAction.translate.systemPrompt(
+    test(
+      'whitespace is trimmed but long mixed-script input is never truncated',
+      () {
+        final body = 'আমি 😀 hi क office যাব \u09BE ' * 300;
+        final raw = '  \n$body\t  ';
+        final messages = buildAiMessages(
+          AiAction.translate,
+          raw,
           targetLanguage: AppLanguage.bengali,
-        ),
-      );
-      expect(messages[1]['role'], 'user');
-      expect(messages[1]['content'], expected);
-      expect(messages[1]['content']!.runes.length, expected.runes.length);
-      expect(messages[1]['content']!.length, expected.length);
-      expect(messages[1]['content']!.runes.length, greaterThan(1791));
-      expect(
-        AiAction.translate.maxTokensFor(messages[1]['content']!),
-        1024,
-      );
-    });
+        );
+        final expected = raw.trim();
+        expect(messages, hasLength(2));
+        expect(messages[0]['role'], 'system');
+        expect(
+          messages[0]['content'],
+          AiAction.translate.systemPrompt(targetLanguage: AppLanguage.bengali),
+        );
+        expect(messages[1]['role'], 'user');
+        expect(messages[1]['content'], expected);
+        expect(messages[1]['content']!.runes.length, expected.runes.length);
+        expect(messages[1]['content']!.length, expected.length);
+        expect(messages[1]['content']!.runes.length, greaterThan(1791));
+        expect(AiAction.translate.maxTokensFor(messages[1]['content']!), 1024);
+      },
+    );
   });
 }

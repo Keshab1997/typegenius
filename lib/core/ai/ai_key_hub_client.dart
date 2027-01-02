@@ -569,7 +569,7 @@ class AiKeyHubClient {
         final text = map != null
             ? _textFrom(map)
             : (decoded is String
-                  ? decoded as String
+                  ? decoded
                   : (parsed ? _malformedText() : data));
         return AiHubStreamEvent(type: AiHubStreamEventType.delta, text: text);
       case 'done':

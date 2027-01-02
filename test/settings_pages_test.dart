@@ -1,5 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:typegenius/core/ai/ai_actions.dart';
+import 'package:typegenius/core/ai/ai_key_hub_client.dart';
 import 'package:typegenius/core/settings/settings_model.dart';
 import 'package:typegenius/features/settings/pages/ai_settings_page.dart';
 import 'package:typegenius/features/settings/pages/typing_page.dart';
@@ -252,8 +259,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Not checked'), findsOneWidget);
+    // The recognition locale sits lower in the lazily built list.
+    await _scrollTo(tester, 'bn-IN');
+    expect(find.text('bn-IN'), findsOneWidget);
     await _scrollTo(tester, 'Allow microphone');
-    expect(find.textContaining('bn-IN'), findsWidgets);
     await tester.tap(find.text('Allow microphone'));
     await tester.pumpAndSettle();
     expect(bridge.micRequested, isTrue);
@@ -577,4 +586,261 @@ void _registerSettingsRegressionTests() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  _registerStreamingSettingsTests();
+}
+
+/// Fake hub client wired to an in-memory SSE body; also captures the request
+/// so widget tests can assert the streaming request mapping.
+class _StreamHarness {
+  late AiKeyHubClient client;
+  int requests = 0;
+  http.BaseRequest? request;
+  Map<String, dynamic>? body;
+
+  AiHubClientFactory factory(
+    Stream<List<int>> Function() bodyStream, {
+    int status = 200,
+  }) {
+    return (settings) {
+      requests++;
+      client = AiKeyHubClient(
+        hubUrl: settings.effectiveHubUrl,
+        appId: settings.effectiveAppId,
+        appToken: settings.effectiveAppToken,
+        model: settings.model,
+        provider: settings.provider,
+        tier: settings.tier,
+        maxAttempts: 1,
+        sleeper: (_) async {},
+        httpClient: MockClient.streaming((req, requestBody) async {
+          request = req;
+          body = jsonDecode(
+            utf8.decode(await requestBody.toBytes()),
+          ) as Map<String, dynamic>;
+          return http.StreamedResponse(
+            bodyStream(),
+            status,
+            headers: <String, String>{'content-type': 'text/event-stream'},
+          );
+        }),
+      );
+      return client;
+    };
+  }
+}
+
+/// Tall viewport so the lazily built ListView includes the result panel.
+void _useTallView(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Future<void> _pumpAiWith(
+  WidgetTester tester,
+  AiHubClientFactory factory, {
+  void Function(SettingsModel)? onChanged,
+}) async {
+  _useTallView(tester);
+  AiSettingsPage.clientFactoryForTesting = factory;
+  addTearDown(() => AiSettingsPage.clientFactoryForTesting = null);
+  await tester.pumpWidget(
+    _wrap(
+      _screen(
+        const SettingsModel(appToken: 'build-token'),
+        onChanged ?? (_) {},
+        page: SettingsPage.ai,
+      ),
+    ),
+  );
+  await _scrollTo(tester, 'Test: Fix Grammar (streaming)');
+}
+
+/// Fixed number of frames: the busy LinearProgressIndicator animates forever,
+/// so pumpAndSettle cannot be used while a stream is still in flight.
+Future<void> _pumpFrames(WidgetTester tester, [int frames = 20]) async {
+  // Streaming uses real async I/O-style futures; let them drain outside the
+  // widget test's fake-async zone before pumping frames.
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 20)),
+  );
+  for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+}
+
+void _registerStreamingSettingsTests() {
+  group('AI settings streaming connection test', () {
+    testWidgets('streams meta/delta/done and closes the client', (
+      tester,
+    ) async {
+      const sse =
+          'event: meta\n'
+          'data: {"model":"hub/speed","provider":"groq"}\n'
+          '\n'
+          'event: delta\n'
+          'data: {"text":"I have "}\n'
+          '\n'
+          'event: delta\n'
+          'data: {"text":"a pen."}\n'
+          '\n'
+          'event: done\n'
+          'data: {"usage":{"total_tokens":7}}\n'
+          '\n';
+      final harness = _StreamHarness();
+      SettingsModel? changed;
+      await _pumpAiWith(
+        tester,
+        harness.factory(() => Stream<List<int>>.value(utf8.encode(sse))),
+        onChanged: (next) => changed = next,
+      );
+
+      await tester.tap(find.text('Test: Fix Grammar (streaming)'));
+      await _pumpFrames(tester);
+
+      expect(harness.requests, 1);
+      expect(harness.request?.url.path, '/functions/v1/ai-chat');
+      expect(harness.request?.headers['x-app-id'], isNotNull);
+      expect(harness.request?.headers['x-app-token'], 'build-token');
+      expect(harness.body?['stream'], isTrue);
+      expect(harness.body?['feature'], 'typegenius_fix_grammar');
+      expect(harness.body?['temperature'], 0.35);
+      expect(harness.body?['eco'], isTrue);
+      expect(harness.body?['tier'], 'fast');
+      expect(
+        harness.body?['max_tokens'],
+        AiAction.fixGrammar.maxTokensFor('i has a pen and i goes to office'),
+      );
+      expect(
+        (harness.body?['messages'] as List<dynamic>).last['content'],
+        'i has a pen and i goes to office',
+      );
+
+      expect(find.textContaining('Streaming complete'), findsOneWidget);
+      expect(find.textContaining('I have a pen.'), findsOneWidget);
+      expect(find.textContaining('hub/speed'), findsWidgets);
+      expect(find.text('Retry'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(harness.client.isClosed, isTrue);
+      expect(changed?.aiUsageCount, 1);
+      expect(changed?.lastAiModel, 'hub/speed');
+      // Existing non-streaming controls survive the new action.
+      expect(find.text('Test connection (warm ping)'), findsOneWidget);
+      expect(find.text('Test: Fix Grammar sample'), findsOneWidget);
+      expect(find.text('Save AI settings'), findsOneWidget);
+    });
+
+    testWidgets('hub error event shows only fixed safe text', (tester) async {
+      final sse =
+          'event: error\n'
+          'data: {"error":{"code":"ALL_KEYS_EXHAUSTED",'
+          '"message":"boom build-token typegenius '
+          'i has a pen and i goes to office"}}\n'
+          '\n';
+      final harness = _StreamHarness();
+      await _pumpAiWith(
+        tester,
+        harness.factory(() => Stream<List<int>>.value(utf8.encode(sse))),
+      );
+
+      await tester.tap(find.text('Test: Fix Grammar (streaming)'));
+      await _pumpFrames(tester);
+
+      expect(
+        find.text('No AI provider is available right now. Please retry.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('build-token'), findsNothing);
+      expect(find.textContaining('i has a pen'), findsNothing);
+      expect(find.textContaining('AiHubException'), findsNothing);
+      expect(find.textContaining('boom'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      expect(harness.requests, 1);
+      expect(harness.client.isClosed, isTrue);
+    });
+
+    testWidgets('malformed frame is a sanitized MALFORMED_RESPONSE', (
+      tester,
+    ) async {
+      const sse =
+          'event: delta\n'
+          'data: {"text":{"unexpected":true}}\n'
+          '\n';
+      final harness = _StreamHarness();
+      await _pumpAiWith(
+        tester,
+        harness.factory(() => Stream<List<int>>.value(utf8.encode(sse))),
+      );
+
+      await tester.tap(find.text('Test: Fix Grammar (streaming)'));
+      await _pumpFrames(tester);
+
+      expect(
+        find.text('AI Hub returned an unreadable reply. Please retry.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('type \'Null\''), findsNothing);
+      expect(find.textContaining('build-token'), findsNothing);
+      expect(find.textContaining('CastError'), findsNothing);
+      expect(find.textContaining('AiHubException'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      expect(harness.client.isClosed, isTrue);
+    });
+
+    testWidgets('duplicate taps are blocked and cancel stops without a retry', (
+      tester,
+    ) async {
+      final controller = StreamController<List<int>>();
+      addTearDown(controller.close);
+      controller.add(utf8.encode('event: delta\ndata: {"text":"partial"}\n\n'));
+      final harness = _StreamHarness();
+      await _pumpAiWith(tester, harness.factory(() => controller.stream));
+
+      await tester.tap(find.text('Test: Fix Grammar (streaming)'));
+      await _pumpFrames(tester, 6);
+      expect(harness.requests, 1);
+      expect(find.textContaining('Streaming: partial'), findsOneWidget);
+
+      // Every action is disabled while busy, so a duplicate tap cannot start
+      // a second request (or a retry of the in-flight one).
+      final streamButton = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Test: Fix Grammar (streaming)'),
+      );
+      final writeButton = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Test: Fix Grammar sample'),
+      );
+      expect(streamButton.onPressed, isNull);
+      expect(writeButton.onPressed, isNull);
+      await tester.tap(find.text('Test: Fix Grammar (streaming)'));
+      await _pumpFrames(tester, 4);
+      expect(harness.requests, 1);
+
+      await tester.tap(find.text('Cancel streaming test'));
+      await _pumpFrames(tester, 6);
+      expect(find.text('Streaming test cancelled.'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(harness.requests, 1);
+      expect(harness.client.isClosed, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('dispose while streaming closes the client', (tester) async {
+      final controller = StreamController<List<int>>();
+      addTearDown(controller.close);
+      final harness = _StreamHarness();
+      await _pumpAiWith(tester, harness.factory(() => controller.stream));
+
+      await tester.tap(find.text('Test: Fix Grammar (streaming)'));
+      await _pumpFrames(tester, 4);
+      expect(harness.client.isClosed, isFalse);
+
+      await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+      await _pumpFrames(tester, 2);
+      expect(harness.client.isClosed, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/ai/ai_actions.dart';
@@ -50,15 +52,29 @@ String? validatePromptText(String raw) {
   return null;
 }
 
+/// Optional factory for the hub client used by the connection tests.
+/// Production callers keep the default real client.
+typedef AiHubClientFactory = AiKeyHubClient Function(SettingsModel settings);
+
 class AiSettingsPage extends StatefulWidget {
   const AiSettingsPage({
     super.key,
     required this.settings,
     required this.onChanged,
+    this.clientFactory,
   });
 
   final SettingsModel settings;
   final Future<void> Function(SettingsModel) onChanged;
+
+  /// Additive per-widget injection for hosts that can pass a factory.
+  final AiHubClientFactory? clientFactory;
+
+  /// Additive injection point for hosts that build this page without passing
+  /// [clientFactory] (e.g. SettingsScreen). Tests set it for one test and
+  /// clear it in a tear-down; production leaves it null so behaviour is
+  /// completely unchanged for existing constructor callers.
+  static AiHubClientFactory? clientFactoryForTesting;
 
   @override
   State<AiSettingsPage> createState() => AiSettingsPageState();
@@ -72,6 +88,13 @@ class AiSettingsPageState extends State<AiSettingsPage> {
     'hub/intelligence',
   ];
 
+  /// Same sample text as the existing non-streaming Fix Grammar test.
+  static const String _sampleText = 'i has a pen and i goes to office';
+
+  /// Cap on hub text shown in the page: settings is a connection test, not a
+  /// text editor, so a runaway stream cannot build an unbounded string/UI.
+  static const int _maxShownChars = 600;
+
   late final TextEditingController _model;
   late final TextEditingController _provider;
   late String _tier;
@@ -81,6 +104,18 @@ class AiSettingsPageState extends State<AiSettingsPage> {
 
   /// Set only when the last failure is safe to retry; drives the Retry button.
   Future<void> Function()? _retry;
+
+  // Owned by the streaming test only; released on completion, cancellation
+  // and dispose. Cancellation never turns into a retry of a started stream.
+  StreamSubscription<AiHubStreamEvent>? _streamSub;
+  AiKeyHubWritingService? _streamService;
+  AiKeyHubClient? _streamClient;
+  SettingsModel? _streamDraft;
+  bool _streaming = false;
+  bool _streamSettling = false;
+  String _streamText = '';
+  String _streamMeta = '';
+  String _streamModel = '';
 
   @override
   void initState() {
@@ -93,9 +128,23 @@ class AiSettingsPageState extends State<AiSettingsPage> {
 
   @override
   void dispose() {
+    _releaseStreamResources();
     _model.dispose();
     _provider.dispose();
     super.dispose();
+  }
+
+  void _releaseStreamResources() {
+    _streamSub?.cancel();
+    _streamSub = null;
+    // close() on the service closes the client it owns; the extra close is a
+    // harmless idempotent guard in case service creation failed halfway.
+    _streamService?.close();
+    _streamClient?.close();
+    _streamService = null;
+    _streamClient = null;
+    _streamDraft = null;
+    _streamSettling = false;
   }
 
   bool get _inputsValid =>
@@ -108,14 +157,19 @@ class AiSettingsPageState extends State<AiSettingsPage> {
     tier: _tier,
   );
 
-  AiKeyHubClient _clientFor(SettingsModel s) => AiKeyHubClient(
-    hubUrl: s.effectiveHubUrl,
-    appId: s.effectiveAppId,
-    appToken: s.effectiveAppToken,
-    model: s.model,
-    provider: s.provider,
-    tier: s.tier,
-  );
+  AiKeyHubClient _clientFor(SettingsModel s) {
+    final factory =
+        widget.clientFactory ?? AiSettingsPage.clientFactoryForTesting;
+    if (factory != null) return factory(s);
+    return AiKeyHubClient(
+      hubUrl: s.effectiveHubUrl,
+      appId: s.effectiveAppId,
+      appToken: s.effectiveAppToken,
+      model: s.model,
+      provider: s.provider,
+      tier: s.tier,
+    );
+  }
 
   Future<void> _addCustomPrompt() async {
     final entry = await showDialog<CustomAiPrompt>(
@@ -156,6 +210,7 @@ class AiSettingsPageState extends State<AiSettingsPage> {
   });
 
   Future<void> _testWarm() async {
+    if (_busy) return;
     _begin();
     final client = _clientFor(_draft());
     try {
@@ -180,6 +235,7 @@ class AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   Future<void> _testWrite() async {
+    if (_busy) return;
     _begin();
     final draft = _draft();
     final client = _clientFor(draft);
@@ -216,6 +272,187 @@ class AiSettingsPageState extends State<AiSettingsPage> {
       client.close();
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Streaming connection test — additive, opt-in, and independent of the
+  // existing warm ping and non-streaming Fix Grammar sample.
+  // ---------------------------------------------------------------------------
+
+  Future<void> _testStream() async {
+    if (_busy) return; // duplicate taps never start a second request
+    _begin();
+    setState(() {
+      _streaming = true;
+      _streamText = '';
+      _streamMeta = '';
+      _streamModel = '';
+    });
+    final draft = _draft();
+    _streamDraft = draft;
+    AiKeyHubClient client;
+    try {
+      client = _clientFor(draft);
+    } catch (_) {
+      _finishStream('Streaming test failed. Please retry.', ok: false);
+      return;
+    }
+    _streamClient = client;
+    final service = AiKeyHubWritingService(client);
+    _streamService = service;
+    try {
+      _streamSub = service
+          .rewriteStream(
+            AiAction.fixGrammar,
+            _sampleText,
+            targetLanguage: draft.language,
+          )
+          .listen(
+            _onStreamEvent,
+            onError: (Object error) =>
+                _finishStream(_streamErrorMessage(error), ok: false),
+            onDone: _onStreamDone,
+            cancelOnError: true,
+          );
+    } catch (error) {
+      _finishStream(_streamErrorMessage(error), ok: false);
+    }
+  }
+
+  void _onStreamEvent(AiHubStreamEvent event) {
+    if (!mounted || !_streaming) return;
+    switch (event.type) {
+      case AiHubStreamEventType.meta:
+        _streamModel = _safeOutput(event.model, limit: 64);
+        final parts = <String>[
+          if (_streamModel.isNotEmpty) _streamModel,
+          if (event.provider.isNotEmpty) _safeOutput(event.provider, limit: 40),
+        ];
+        _streamMeta = parts.isEmpty ? '' : parts.join(' · ');
+        _settle(
+          ok: true,
+          message: _streamMeta.isEmpty
+              ? 'Streaming started…'
+              : 'Streaming via $_streamMeta',
+        );
+      case AiHubStreamEventType.delta:
+        _streamText = _safeOutput('$_streamText${event.text}');
+        _settle(ok: true, message: 'Streaming: $_streamText');
+      case AiHubStreamEventType.done:
+        if (event.model.isNotEmpty) {
+          _streamModel = _safeOutput(event.model, limit: 64);
+        }
+        if (event.text.isNotEmpty) {
+          _streamText = _safeOutput('$_streamText${event.text}');
+        }
+        // The hub's `done` event is the logical end of the reply. Settle here
+        // rather than waiting for the HTTP stream to close (a hub may keep
+        // the connection open after finishing), so completion, usage stats
+        // and resource cleanup never depend on transport teardown timing.
+        _onStreamDone();
+      case AiHubStreamEventType.error:
+        // The client raises hub error frames as AiHubException instead; this
+        // enum member is never emitted, but keep the switch exhaustive.
+        break;
+    }
+  }
+
+  Future<void> _onStreamDone() async {
+    // The hub's `done` event and the HTTP stream's onDone can both arrive;
+    // settle exactly once so usage stats and cleanup are not duplicated.
+    if (!_streaming || _streamSettling) return;
+    _streamSettling = true;
+    final draft = _streamDraft ?? _draft();
+    final text = _safeOutput(_streamText);
+    try {
+      await widget.onChanged(
+        draft.copyWith(
+          aiUsageCount: draft.aiUsageCount + 1,
+          lastAiModel: _streamModel,
+        ),
+      );
+    } catch (_) {
+      // A settings persistence failure must never leak raw details.
+    }
+    // Cancellation (or dispose) may have happened while settings were saved.
+    if (!_streaming || !_streamSettling || !mounted) return;
+    final via = _streamMeta.isEmpty ? '' : ' via $_streamMeta';
+    _finishStream(
+      text.isEmpty
+          ? 'Streaming complete$via, but no text was returned.'
+          : 'Streaming complete$via: $text',
+      ok: true,
+    );
+  }
+
+  /// Cancelling invalidates the subscription and closes the service/client;
+  /// no replay or retry is attempted for a stream that already started.
+  void _cancelStream() {
+    if (!_streaming) return;
+    _finishStream('Streaming test cancelled.', ok: false);
+  }
+
+  void _finishStream(String message, {required bool ok}) {
+    _releaseStreamResources();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _streaming = false;
+      _lastOk = ok;
+      _result = message;
+      // Streaming failures that happen after the response started must never
+      // advertise a retry that cannot be replayed safely.
+      _retry = null;
+    });
+  }
+
+  /// Only fixed strings leave this page for stream failures: neither the hub
+  /// error text nor the app token, app id or the user's sample can leak.
+  String _streamErrorMessage(Object error) {
+    if (error is! AiHubException) return 'Streaming test failed. Please retry.';
+    return switch (error.code) {
+      'AUTH_MISSING' ||
+      'AUTH_FAILED' ||
+      'invalid_api_key' ||
+      'missing_api_key' => 'AI Hub rejected this build\'s credentials. Rebuild with a valid AI_HUB_APP_TOKEN.',
+      'APP_DISABLED' ||
+      'app_disabled' => 'This Connected App is paused in AI Key Hub.',
+      'APP_QUOTA_EXCEEDED' ||
+      'app_quota_exceeded' => 'Daily AI quota reached. Try again tomorrow.',
+      'TIMEOUT' => 'AI Hub did not respond in time. Check your connection.',
+      'NETWORK_ERROR' => 'No connection to AI Hub. Typing still works offline.',
+      'EMPTY_RESPONSE' => 'AI Hub returned an empty reply. Please retry.',
+      'MALFORMED_RESPONSE' =>
+        'AI Hub returned an unreadable reply. Please retry.',
+      'CLIENT_CLOSED' => 'The AI connection was already closed. Please retry.',
+      'ALL_KEYS_EXHAUSTED' || 'all_providers_failed' =>
+        'No AI provider is available right now. Please retry.',
+      _ => 'Streaming test failed. Please retry.',
+    };
+  }
+
+  /// Bounded, credential-free hub output for the progress/final text.
+  String _safeOutput(String raw, {int limit = _maxShownChars}) {
+    final cleaned = StringBuffer();
+    for (final rune in raw.runes) {
+      if (rune == 0x0A || rune == 0x0D || (rune >= 0x20 && rune != 0x7F)) {
+        cleaned.writeCharCode(rune);
+      }
+    }
+    var out = cleaned.toString();
+    final draft = _streamDraft;
+    if (draft != null) {
+      for (final secret in <String>[
+        draft.effectiveAppToken,
+        draft.effectiveAppId,
+        draft.effectiveHubUrl,
+      ]) {
+        if (secret.isNotEmpty && out.contains(secret)) {
+          out = out.replaceAll(secret, '[redacted]');
+        }
+      }
+    }
+    return out.length > limit ? out.substring(0, limit) : out;
   }
 
   @override
@@ -456,6 +693,22 @@ class AiSettingsPageState extends State<AiSettingsPage> {
           onPressed: _busy ? null : _testWrite,
           child: const Text('Test: Fix Grammar sample'),
         ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          key: const Key('ai_streaming_test_button'),
+          onPressed: _busy ? null : _testStream,
+          child: const Text('Test: Fix Grammar (streaming)'),
+        ),
+        if (_streaming)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton.icon(
+              key: const Key('ai_streaming_cancel_button'),
+              icon: const Icon(Icons.close, size: 18),
+              label: const Text('Cancel streaming test'),
+              onPressed: _cancelStream,
+            ),
+          ),
         if (_busy)
           const Padding(
             padding: EdgeInsets.only(top: 16),

@@ -1,0 +1,15 @@
+{
+  "repo": "Keshab1997/typegenius",
+  "worker": "B",
+  "task": "backup-restore-preview",
+  "allowed": [
+    "lib/features/settings/backup_restore.dart",
+    "lib/features/settings/settings_screen.dart",
+    "test/settings_backup_test.dart",
+    "test/settings_screen_test.dart"
+  ],
+  "commit": "feat(settings): preview backup restore",
+  "check": {"kind": "test", "test": "test/settings_backup_test.dart"},
+  "arena": {"branch": "auto", "base_sha": "144828651034d7ee31a5c092254f0ca09d3bf6a0"},
+  "tracker": null
+}

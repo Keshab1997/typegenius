@@ -24,7 +24,7 @@ void main() {
         initialSettings: const SettingsModel(onboardingDone: true),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.text('Try your keyboard'), findsOneWidget);
     expect(find.textContaining('AI actions used'), findsOneWidget);

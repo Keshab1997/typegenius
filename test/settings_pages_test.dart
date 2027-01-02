@@ -247,12 +247,17 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(TgStatusPill), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Microphone status: Not checked'),
+      findsOneWidget,
+    );
     expect(find.text('Not checked'), findsOneWidget);
+    await _scrollTo(tester, 'Allow microphone');
     expect(find.textContaining('bn-IN'), findsWidgets);
     await tester.tap(find.text('Allow microphone'));
     await tester.pumpAndSettle();
     expect(bridge.micRequested, isTrue);
+    await _scrollTo(tester, 'Allowed', delta: -300);
     expect(find.text('Allowed'), findsOneWidget);
     // Flush the snackbar's auto-dismiss timer.
     await tester.pump(const Duration(seconds: 5));
@@ -309,10 +314,14 @@ void _useNarrowView(WidgetTester tester) {
 
 /// Scrolls a lazily built ListView until [text] is actually on screen, so
 /// taps land on the widget instead of outside the 800x600 test viewport.
-Future<void> _scrollTo(WidgetTester tester, String text) async {
+Future<void> _scrollTo(
+  WidgetTester tester,
+  String text, {
+  double delta = 300,
+}) async {
   await tester.scrollUntilVisible(
     find.text(text),
-    300,
+    delta,
     scrollable: find.byType(Scrollable).first,
   );
   await tester.ensureVisible(find.text(text));
@@ -536,6 +545,7 @@ void _registerSettingsRegressionTests() {
         ),
       ),
     );
+    await _scrollTo(tester, 'Allow microphone');
     await tester.tap(find.text('Allow microphone'));
     await tester.pumpAndSettle();
     expect(
@@ -549,6 +559,7 @@ void _registerSettingsRegressionTests() {
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(bridge.calls, 2);
+    await _scrollTo(tester, 'Allowed', delta: -300);
     expect(find.text('Allowed'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

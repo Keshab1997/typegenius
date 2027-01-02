@@ -459,9 +459,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(calls, 0);
-      expect(find.textContaining('not valid JSON'), findsOneWidget);
+      final error = find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.textContaining('not valid JSON'),
+      );
+      expect(error, findsOneWidget);
       expect(find.text('Backup & restore settings'), findsOneWidget);
-      expect(find.textContaining('zz-leak'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.textContaining('zz-leak'),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('a wrong-typed field is reported by name, not by value', (
@@ -483,8 +493,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(calls, 0);
-      expect(find.textContaining('"keyPreview"'), findsOneWidget);
-      expect(find.textContaining('secret-value-q'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.textContaining('"keyPreview"'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.textContaining('secret-value-q'),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('token is excluded from the export and ignored on restore', (

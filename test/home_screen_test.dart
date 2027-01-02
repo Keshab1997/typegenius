@@ -479,11 +479,30 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final element in find.byType(InkWell).evaluate()) {
-      final size = tester.getSize(find.byWidget(element.widget));
+      // Material chips put the padded hit target around a smaller InkWell.
+      // Measure that outer chip target rather than its visual ink child.
+      final actionChip = find
+          .ancestor(
+            of: find.byWidget(element.widget),
+            matching: find.byType(ActionChip),
+          )
+          .evaluate();
+      final choiceChip = find
+          .ancestor(
+            of: find.byWidget(element.widget),
+            matching: find.byType(ChoiceChip),
+          )
+          .evaluate();
+      final target = actionChip.isNotEmpty
+          ? find.byWidget(actionChip.single.widget)
+          : choiceChip.isNotEmpty
+          ? find.byWidget(choiceChip.single.widget)
+          : find.byWidget(element.widget);
+      final size = tester.getSize(target);
       expect(
         size.height,
         greaterThanOrEqualTo(TgTokens.minTapTarget - 0.01),
-        reason: '${element.widget} is smaller than 44px',
+        reason: '$target is smaller than 44px',
       );
     }
   });
@@ -779,40 +798,40 @@ void main() {
       4,
     );
     expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('sandbox language follows settings and persists changes', (
-      tester,
-    ) async {
-      await _mockIme(tester);
-      final captured = <SettingsModel>[];
-      await tester.pumpWidget(
-        _wrap(
-          HomeScreen(
-            settings: const SettingsModel(
-              onboardingDone: true,
-              language: AppLanguage.hindi,
-              aiUsageCount: 5,
-            ),
-            onChanged: (next) async => captured.add(next),
-            imeBridge: const ImeBridge(),
+  testWidgets('sandbox language follows settings and persists changes', (
+    tester,
+  ) async {
+    await _mockIme(tester);
+    final captured = <SettingsModel>[];
+    await tester.pumpWidget(
+      _wrap(
+        HomeScreen(
+          settings: const SettingsModel(
+            onboardingDone: true,
+            language: AppLanguage.hindi,
+            aiUsageCount: 5,
           ),
+          onChanged: (next) async => captured.add(next),
+          imeBridge: const ImeBridge(),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      final hindi = tester.widget<ChoiceChip>(
-        find.byKey(const ValueKey<String>('sandbox-lang-hi')),
-      );
-      expect(hindi.selected, isTrue);
+    final hindi = tester.widget<ChoiceChip>(
+      find.byKey(const ValueKey<String>('sandbox-lang-hi')),
+    );
+    expect(hindi.selected, isTrue);
 
-      await tester.tap(find.text('বাংলা'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('বাংলা'));
+    await tester.pumpAndSettle();
 
-      expect(captured, hasLength(1));
-      expect(captured.single.language, AppLanguage.bengali);
-      // Other settings are carried over untouched.
-      expect(captured.single.aiUsageCount, 5);
-      expect(captured.single.onboardingDone, isTrue);
-    });
+    expect(captured, hasLength(1));
+    expect(captured.single.language, AppLanguage.bengali);
+    // Other settings are carried over untouched.
+    expect(captured.single.aiUsageCount, 5);
+    expect(captured.single.onboardingDone, isTrue);
   });
 }

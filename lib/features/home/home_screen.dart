@@ -123,6 +123,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _refreshStatus();
   }
 
+  /// Persists a language picked on the home sandbox through the same
+  /// settings callback the rest of the home screen uses.
+  void _changeSandboxLanguage(AppLanguage language) {
+    widget.onChanged(widget.settings.copyWith(language: language));
+  }
+
   Future<void> _openSettings([SettingsPage? page]) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -185,7 +191,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onRetry: _refreshStatus,
                 ),
                 const SizedBox(height: TgTokens.spaceMd),
-                SandboxCard(controller: _sandboxController),
+                SandboxCard(
+                  controller: _sandboxController,
+                  language: settings.language,
+                  onLanguageChanged: _changeSandboxLanguage,
+                ),
                 const SizedBox(height: TgTokens.spaceXl),
                 DashboardGrid(settings: settings),
                 const SizedBox(height: TgTokens.spaceXl),

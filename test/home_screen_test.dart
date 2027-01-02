@@ -779,5 +779,40 @@ void main() {
       4,
     );
     expect(tester.takeException(), isNull);
+
+    testWidgets('sandbox language follows settings and persists changes', (
+      tester,
+    ) async {
+      await _mockIme(tester);
+      final captured = <SettingsModel>[];
+      await tester.pumpWidget(
+        _wrap(
+          HomeScreen(
+            settings: const SettingsModel(
+              onboardingDone: true,
+              language: AppLanguage.hindi,
+              aiUsageCount: 5,
+            ),
+            onChanged: (next) async => captured.add(next),
+            imeBridge: const ImeBridge(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final hindi = tester.widget<ChoiceChip>(
+        find.byKey(const ValueKey<String>('sandbox-lang-hi')),
+      );
+      expect(hindi.selected, isTrue);
+
+      await tester.tap(find.text('বাংলা'));
+      await tester.pumpAndSettle();
+
+      expect(captured, hasLength(1));
+      expect(captured.single.language, AppLanguage.bengali);
+      // Other settings are carried over untouched.
+      expect(captured.single.aiUsageCount, 5);
+      expect(captured.single.onboardingDone, isTrue);
+    });
   });
 }

@@ -40,8 +40,8 @@ class TextMacroEntry {
   };
 
   factory TextMacroEntry.fromJson(Map<String, dynamic> json) => TextMacroEntry(
-    trigger: (json['trigger'] as String? ?? '').trim(),
-    expansion: (json['expansion'] as String? ?? '').trim(),
+    trigger: _textOr(json['trigger']),
+    expansion: _textOr(json['expansion']),
   );
 }
 
@@ -59,8 +59,8 @@ class CustomAiPrompt {
   };
 
   factory CustomAiPrompt.fromJson(Map<String, dynamic> json) => CustomAiPrompt(
-    label: (json['label'] as String? ?? '').trim(),
-    prompt: (json['prompt'] as String? ?? '').trim(),
+    label: _textOr(json['label']),
+    prompt: _textOr(json['prompt']),
   );
 }
 
@@ -311,45 +311,10 @@ class SettingsModel {
     'customAiPrompts': customAiPrompts.map((e) => e.toJson()).toList(),
   };
 
+  /// Lenient reader: every known key falls back to its default when the
+  /// stored value is missing or of the wrong type, so older or hand-edited
+  /// blobs never throw a raw cast error. Numbers are clamped / finite-checked.
   factory SettingsModel.fromJson(Map<String, dynamic> json) {
-    ThemeMode mode = ThemeMode.system;
-    for (final value in ThemeMode.values) {
-      if (value.name == json['themeMode']) mode = value;
-    }
-    final rawHistory = json['clipboardHistory'];
-    final rawPinned = json['pinnedClips'];
-    final rawMacros = json['macros'];
-    final rawPrompts = json['customAiPrompts'];
-    final parsedMacros = <TextMacroEntry>[];
-    if (rawMacros is List) {
-      for (final item in rawMacros) {
-        if (item is Map) {
-          final entry = TextMacroEntry.fromJson(
-            Map<String, dynamic>.from(item),
-          );
-          if (entry.trigger.isNotEmpty && entry.expansion.isNotEmpty) {
-            parsedMacros.add(entry);
-          }
-        }
-      }
-    }
-    final parsedPrompts = <CustomAiPrompt>[];
-    if (rawPrompts is List) {
-      for (final item in rawPrompts) {
-        if (item is Map) {
-          final entry = CustomAiPrompt.fromJson(
-            Map<String, dynamic>.from(item),
-          );
-          if (entry.label.isNotEmpty && entry.prompt.isNotEmpty) {
-            parsedPrompts.add(entry);
-          }
-        }
-      }
-    }
-    final rawBnMode = json['bnInputMode'] as String?;
-    final rawHiMode = json['hiInputMode'] as String?;
-    final rawOneHand = json['oneHandedMode'] as String?;
-    final rawPreset = json['themePreset'] as String?;
     const validPresets = <String>{
       'default',
       'amoled',
@@ -357,54 +322,135 @@ class SettingsModel {
       'forest',
       'sunset',
     };
-    final rawExpiry = (json['clipboardExpiryHours'] as num?)?.toInt() ?? 0;
+    final rawPreset = _stringOr(json, 'themePreset', 'default');
+    final rawExpiry = _intOr(json, 'clipboardExpiryHours', 0);
+    final rawOneHand = _stringOr(json, 'oneHandedMode', 'OFF');
     return SettingsModel(
-      language: AppLanguage.fromCode(json['language'] as String?),
-      bnInputMode: rawBnMode == 'native' ? 'native' : 'phonetic',
-      hiInputMode: rawHiMode == 'native' ? 'native' : 'phonetic',
+      language: AppLanguage.fromCode(_stringOr(json, 'language', '')),
+      bnInputMode: _stringOr(json, 'bnInputMode', 'phonetic') == 'native'
+          ? 'native'
+          : 'phonetic',
+      hiInputMode: _stringOr(json, 'hiInputMode', 'phonetic') == 'native'
+          ? 'native'
+          : 'phonetic',
       oneHandedMode: (rawOneHand == 'LEFT' || rawOneHand == 'RIGHT')
-          ? rawOneHand!
+          ? rawOneHand
           : 'OFF',
-      keyPreview: json['keyPreview'] as bool? ?? true,
-      autoCap: json['autoCap'] as bool? ?? true,
-      doubleSpacePeriod: json['doubleSpacePeriod'] as bool? ?? true,
-      glideTyping: json['glideTyping'] as bool? ?? true,
-      amoledDark: json['amoledDark'] as bool? ?? false,
-      keyBorders: json['keyBorders'] as bool? ?? false,
-      themePreset: validPresets.contains(rawPreset) ? rawPreset! : 'default',
-      hapticStrengthMs: ((json['hapticStrengthMs'] as num?)?.toInt() ?? 18)
-          .clamp(10, 40),
+      keyPreview: _boolOr(json, 'keyPreview', true),
+      autoCap: _boolOr(json, 'autoCap', true),
+      doubleSpacePeriod: _boolOr(json, 'doubleSpacePeriod', true),
+      glideTyping: _boolOr(json, 'glideTyping', true),
+      amoledDark: _boolOr(json, 'amoledDark', false),
+      keyBorders: _boolOr(json, 'keyBorders', false),
+      themePreset: validPresets.contains(rawPreset) ? rawPreset : 'default',
+      hapticStrengthMs: _intOr(json, 'hapticStrengthMs', 18).clamp(10, 40),
       clipboardExpiryHours: (rawExpiry == 1 || rawExpiry == 24) ? rawExpiry : 0,
-      resetHabitsAtMs: (json['resetHabitsAtMs'] as num?)?.toInt() ?? 0,
-      themeMode: mode,
-      accentColorValue:
-          (json['accentColorValue'] as num?)?.toInt() ?? 0xFF8B5CF6,
-      keyboardHeightFactor:
-          (json['keyboardHeightFactor'] as num?)?.toDouble() ?? 1.0,
-      haptics: json['haptics'] as bool? ?? true,
-      sound: json['sound'] as bool? ?? false,
-      numberRow: json['numberRow'] as bool? ?? true,
-      suggestions: json['suggestions'] as bool? ?? true,
-      autocorrect: json['autocorrect'] as bool? ?? true,
-      clipboardHistoryEnabled: json['clipboardHistoryEnabled'] as bool? ?? true,
-      onboardingDone: json['onboardingDone'] as bool? ?? false,
-      voiceEngine: (json['voiceEngine'] as String?) == 'offline' ? 'offline' : 'google',
-      hubUrl: json['hubUrl'] as String? ?? '',
-      appId: json['appId'] as String? ?? '',
-      appToken: json['appToken'] as String? ?? '',
-      model: json['model'] as String? ?? 'auto',
-      provider: json['provider'] as String? ?? '',
-      tier: json['tier'] as String? ?? 'fast',
-      aiUsageCount: (json['aiUsageCount'] as num?)?.toInt() ?? 0,
-      lastAiModel: json['lastAiModel'] as String? ?? '',
-      clipboardHistory: rawHistory is List
-          ? rawHistory.map((e) => e.toString()).toList()
-          : const <String>[],
-      pinnedClips: rawPinned is List
-          ? rawPinned.map((e) => e.toString()).toList()
-          : const <String>[],
-      macros: parsedMacros,
-      customAiPrompts: parsedPrompts,
+      resetHabitsAtMs: _intOr(json, 'resetHabitsAtMs', 0),
+      themeMode:
+          _enumByName(ThemeMode.values, json['themeMode']) ?? ThemeMode.system,
+      accentColorValue: _intOr(json, 'accentColorValue', 0xFF8B5CF6),
+      keyboardHeightFactor: _doubleOr(json, 'keyboardHeightFactor', 1.0),
+      haptics: _boolOr(json, 'haptics', true),
+      sound: _boolOr(json, 'sound', false),
+      numberRow: _boolOr(json, 'numberRow', true),
+      suggestions: _boolOr(json, 'suggestions', true),
+      autocorrect: _boolOr(json, 'autocorrect', true),
+      clipboardHistoryEnabled: _boolOr(json, 'clipboardHistoryEnabled', true),
+      onboardingDone: _boolOr(json, 'onboardingDone', false),
+      voiceEngine: _stringOr(json, 'voiceEngine', 'google') == 'offline'
+          ? 'offline'
+          : 'google',
+      hubUrl: _stringOr(json, 'hubUrl', ''),
+      appId: _stringOr(json, 'appId', ''),
+      appToken: _stringOr(json, 'appToken', ''),
+      model: _stringOr(json, 'model', 'auto'),
+      provider: _stringOr(json, 'provider', ''),
+      tier: _stringOr(json, 'tier', 'fast'),
+      aiUsageCount: _intOr(json, 'aiUsageCount', 0).clamp(0, 2147483647),
+      lastAiModel: _stringOr(json, 'lastAiModel', ''),
+      clipboardHistory: _stringList(json, 'clipboardHistory'),
+      pinnedClips: _stringList(json, 'pinnedClips'),
+      macros: _macroList(json['macros']),
+      customAiPrompts: _promptList(json['customAiPrompts']),
     );
   }
+}
+
+/// Trimmed text, or '' when the value is not a string.
+String _textOr(Object? value) => value is String ? value.trim() : '';
+
+bool _boolOr(Map<String, dynamic> json, String key, bool fallback) {
+  final value = json[key];
+  return value is bool ? value : fallback;
+}
+
+String _stringOr(Map<String, dynamic> json, String key, String fallback) {
+  final value = json[key];
+  return value is String ? value : fallback;
+}
+
+/// Finite numbers only (NaN / Infinity fall back), truncated to int and
+/// bounded so `toInt()` can never throw or overflow.
+int _intOr(Map<String, dynamic> json, String key, int fallback) {
+  final value = json[key];
+  if (value is! num || !value.isFinite) return fallback;
+  return value.clamp(-9007199254740991, 9007199254740991).toInt();
+}
+
+double _doubleOr(Map<String, dynamic> json, String key, double fallback) {
+  final value = json[key];
+  if (value is! num || !value.isFinite) return fallback;
+  return value.toDouble();
+}
+
+List<String> _stringList(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is! List) return const <String>[];
+  return <String>[
+    for (final item in value)
+      if (item is String) item,
+  ];
+}
+
+T? _enumByName<T extends Enum>(List<T> values, Object? name) {
+  if (name is! String) return null;
+  for (final value in values) {
+    if (value.name == name) return value;
+  }
+  return null;
+}
+
+/// Copies a JSON object into a string-keyed map, dropping non-string keys.
+Map<String, dynamic> _stringKeyed(Map<dynamic, dynamic> source) {
+  final out = <String, dynamic>{};
+  source.forEach((key, value) {
+    if (key is String) out[key] = value;
+  });
+  return out;
+}
+
+List<TextMacroEntry> _macroList(Object? raw) {
+  final out = <TextMacroEntry>[];
+  if (raw is! List) return out;
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final entry = TextMacroEntry.fromJson(_stringKeyed(item));
+    if (entry.trigger.isNotEmpty && entry.expansion.isNotEmpty) {
+      out.add(entry);
+    }
+  }
+  return out;
+}
+
+List<CustomAiPrompt> _promptList(Object? raw) {
+  final out = <CustomAiPrompt>[];
+  if (raw is! List) return out;
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final entry = CustomAiPrompt.fromJson(_stringKeyed(item));
+    if (entry.label.isNotEmpty && entry.prompt.isNotEmpty) {
+      out.add(entry);
+    }
+  }
+  return out;
 }

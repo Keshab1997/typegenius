@@ -1,5 +1,15 @@
 import '../settings/settings_model.dart';
 
+/// Token-budget policy for keyboard rewrites. Kept as integer constants so
+/// the estimate never goes through a (potentially huge) double.
+const int _minTokens = 256;
+const int _maxTokens = 1024;
+const int _promptHeadroom = 128;
+
+/// Rune count at which `ceil(runes / 2) + _promptHeadroom` reaches
+/// [_maxTokens]; counting beyond it cannot change the answer.
+const int _saturationRunes = (_maxTokens - _promptHeadroom) * 2 - 1;
+
 /// The AI Magic writing actions offered in the keyboard panel.
 enum AiAction {
   fixGrammar('Fix Grammar', 'typegenius_fix_grammar'),
@@ -65,10 +75,23 @@ enum AiAction {
   }
 
   int maxTokensFor(String input) {
-    final estimated = (input.length / 2).ceil() + 128;
-    // Keyboard rewrites are short; the hub clamps to 16384 anyway.
-    if (estimated < 256) return 256;
-    if (estimated > 1024) return 1024;
+    // Count Unicode scalar values, not UTF-16 code units: Bengali/Hindi
+    // text with combining marks, emoji (surrogate pairs) and mixed-script
+    // input must not be charged double for a single character.
+    //
+    // Counting stops as soon as the budget saturates, so a very long paste
+    // stays bounded in work and cannot overflow the estimate arithmetic.
+    final iterator = input.runes.iterator;
+    var runes = 0;
+    while (runes < _saturationRunes && iterator.moveNext()) {
+      runes++;
+    }
+    // Integer ceil(runes / 2), plus headroom for the system prompt and the
+    // hub's reply. Keyboard rewrites are short; the hub clamps to 16384
+    // anyway, and this side keeps the established 256–1024 bounds.
+    final estimated = (runes + 1) ~/ 2 + _promptHeadroom;
+    if (estimated < _minTokens) return _minTokens;
+    if (estimated > _maxTokens) return _maxTokens;
     return estimated;
   }
 }
